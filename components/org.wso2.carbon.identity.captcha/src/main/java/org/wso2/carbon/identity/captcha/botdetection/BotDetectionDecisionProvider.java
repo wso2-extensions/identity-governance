@@ -72,4 +72,21 @@ public interface BotDetectionDecisionProvider {
 
         return null;
     }
+
+    /**
+     * Check a captcha token on its own, in place of IS's own Google check. Used by every path that checks a token
+     * without having asked for a decision first: JSP recovery and self sign-up, resend confirmation,
+     * identifier-first and OTP-first sign-in, the recovery REST API, and the sign-in and flow hooks when the
+     * provider doesn't {@link #verify}. The request carries the client details and
+     * {@link BotDetectionRequest#getCaptchaToken()}, but no session or reference.
+     *
+     * @param request Client details and the captcha token.
+     * @return TRUE if the token is valid, FALSE if not, or null to leave the check to IS, which then asks Google.
+     * @throws BotDetectionException If the service can't be reached or returns an error. The token is then
+     *                               rejected, unless {@code on_verify_error} is "allow".
+     */
+    default Boolean validateToken(BotDetectionRequest request) throws BotDetectionException {
+
+        return null;
+    }
 }

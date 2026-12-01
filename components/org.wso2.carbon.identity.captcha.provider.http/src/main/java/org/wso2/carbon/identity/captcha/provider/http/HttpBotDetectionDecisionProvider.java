@@ -55,11 +55,15 @@ import java.util.Map;
  * POST {verify_url}   (same header)
  * the same fields + "ref" (from the decision) + "captchaToken" (the g-recaptcha-response)
  * -&gt; {"action": "allow" | "block"}
+ *
+ * POST {validate_url}   (same header)
+ * the client details + "captchaToken", with no session or "ref"
+ * -&gt; {"valid": true | false}
  * </pre>
  * The decision service verifies the token with the captcha provider using the secret it holds; IS doesn't call
  * Google when {@code verify_url} is set.
  * Configuration, under {@code [bot_detection.http]} in deployment.toml: {@code url} (required), {@code verify_url}
- * (without it IS verifies tokens with Google itself), {@code api_key}, {@code api_key_header} (default X-API-Key) and
+ * and {@code validate_url} (without them IS checks tokens with Google itself), {@code api_key}, {@code api_key_header} (default X-API-Key) and
  * {@code timeout_ms} (default 1000).
  */
 public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionProvider {
@@ -68,6 +72,7 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
 
     static final String URL = "url";
     static final String VERIFY_URL = "verify_url";
+    static final String VALIDATE_URL = "validate_url";
     static final String API_KEY = "api_key";
     static final String API_KEY_HEADER = "api_key_header";
     static final String TIMEOUT_MS = "timeout_ms";
@@ -78,6 +83,7 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
 
     private volatile String url;
     private volatile String verifyUrl;
+    private volatile String validateUrl;
     private volatile String apiKey;
     private volatile String apiKeyHeader = DEFAULT_API_KEY_HEADER;
     private volatile int timeoutMs = DEFAULT_TIMEOUT_MS;
@@ -94,6 +100,7 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
 
         url = StringUtils.trimToNull(properties.get(URL));
         verifyUrl = StringUtils.trimToNull(properties.get(VERIFY_URL));
+        validateUrl = StringUtils.trimToNull(properties.get(VALIDATE_URL));
         apiKey = StringUtils.trimToNull(properties.get(API_KEY));
         apiKeyHeader = StringUtils.defaultIfBlank(properties.get(API_KEY_HEADER), DEFAULT_API_KEY_HEADER);
         timeoutMs = parseTimeout(properties.get(TIMEOUT_MS));
@@ -115,7 +122,9 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
         } else {
             log.info("HTTP bot detection decision provider initialised with endpoint " + url + ", " +
                     (verifyUrl == null ? "no verify endpoint (IS verifies tokens with Google)" :
-                            "verify endpoint " + verifyUrl) + " and a timeout of " + timeoutMs + " ms.");
+                            "verify endpoint " + verifyUrl) + ", " +
+                    (validateUrl == null ? "no validate endpoint" : "validate endpoint " + validateUrl) +
+                    " and a timeout of " + timeoutMs + " ms.");
         }
     }
 
@@ -141,6 +150,21 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
         }
         return post(verifyUrl, toJson(request), HttpBotDetectionDecisionProvider::parseVerification,
                 "verification");
+    }
+
+    @Override
+    public Boolean validateToken(BotDetectionRequest request) throws BotDetectionException {
+
+        if (validateUrl == null) {
+            // No validate endpoint configured: IS checks the token with Google itself.
+            return null;
+        }
+        if (httpClient == null) {
+            throw new BotDetectionException("The HTTP decision provider is not initialised.");
+        }
+        BotDetectionDecision result = post(validateUrl, toJson(request),
+                HttpBotDetectionDecisionProvider::parseValidation, "token validation");
+        return result.getAction() == BotDetectionDecision.Action.ALLOW;
     }
 
     private BotDetectionDecision post(String endpoint, JsonObject json, BodyParser parser, String callName)
@@ -255,6 +279,27 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
             return new BotDetectionDecision(BotDetectionDecision.Action.BLOCK, parsed.getReference());
         }
         throw new IOException("Decision service verification endpoint returned an unknown action: " + value);
+    }
+
+    /**
+     * Parse {"valid": true | false} into ALLOW or BLOCK. A missing or non-boolean "valid" is an error.
+     */
+    static BotDetectionDecision parseValidation(String body) throws IOException {
+
+        if (StringUtils.isBlank(body)) {
+            throw new IOException("Decision service returned an empty token validation body");
+        }
+        try {
+            JsonElement element = JsonParser.parseString(body);
+            JsonElement valid = element.isJsonObject() ? element.getAsJsonObject().get("valid") : null;
+            if (valid == null || !valid.isJsonPrimitive() || !valid.getAsJsonPrimitive().isBoolean()) {
+                throw new IOException("Decision service token validation has no boolean \"valid\"");
+            }
+            return BotDetectionDecision.of(valid.getAsBoolean() ? BotDetectionDecision.Action.ALLOW :
+                    BotDetectionDecision.Action.BLOCK);
+        } catch (JsonParseException | IllegalStateException e) {
+            throw new IOException("Decision service returned invalid JSON for token validation", e);
+        }
     }
 
     private static String getString(JsonObject json, String name) {

@@ -20,6 +20,7 @@ package org.wso2.carbon.identity.recovery.endpoint.impl;
 import com.google.gson.JsonObject;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.util.CaptchaConstants;
 import org.wso2.carbon.identity.recovery.endpoint.CaptchaApiService;
 import org.wso2.carbon.identity.recovery.endpoint.Constants;
@@ -81,6 +82,13 @@ public class CaptchaApiServiceImpl extends CaptchaApiService {
         }
 
         ReCaptchaVerificationResponseDTO reCaptchaVerificationResponseDTO = new ReCaptchaVerificationResponseDTO();
+
+        // With a bot detection provider that validates tokens, the decision service checks the token, not IS.
+        Boolean validated = BotDetectionService.getInstance().validateToken(reCaptchaResponse.getToken());
+        if (validated != null) {
+            reCaptchaVerificationResponseDTO.setSuccess(validated);
+            return Response.ok(reCaptchaVerificationResponseDTO).build();
+        }
 
         JsonObject verificationResponse = RecoveryUtil.makeCaptchaVerificationHttpClient5Request(
                 reCaptchaResponse, properties);

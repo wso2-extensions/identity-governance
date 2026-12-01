@@ -286,6 +286,15 @@ public class CaptchaUtil {
 
     public static boolean isValidCaptcha(String reCaptchaResponse) throws CaptchaException {
 
+        // With a bot detection provider that validates tokens, the decision service checks the token, not IS.
+        Boolean validated = BotDetectionService.getInstance().validateToken(reCaptchaResponse);
+        if (validated != null) {
+            if (!validated) {
+                throw new CaptchaClientException("The captcha token was rejected by the bot detection service.");
+            }
+            return true;
+        }
+
         String reCaptchaType = CaptchaDataHolder.getInstance().getReCaptchaType();
 
         HttpPost httpPost;

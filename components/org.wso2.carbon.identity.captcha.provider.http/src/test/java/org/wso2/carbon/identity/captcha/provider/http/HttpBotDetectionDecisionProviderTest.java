@@ -139,6 +139,39 @@ public class HttpBotDetectionDecisionProviderTest {
         assertEquals(new HttpBotDetectionDecisionProvider().verify(new BotDetectionRequest()), null);
     }
 
+    @DataProvider
+    public Object[][] validationResponses() {
+
+        return new Object[][]{
+                {"{\"valid\":true}", BotDetectionDecision.Action.ALLOW},
+                {"{\"valid\":false,\"reason\":\"expired\"}", BotDetectionDecision.Action.BLOCK},
+        };
+    }
+
+    @Test(dataProvider = "validationResponses")
+    public void testParseValidation(String body, BotDetectionDecision.Action action) throws IOException {
+
+        assertEquals(HttpBotDetectionDecisionProvider.parseValidation(body).getAction(), action);
+    }
+
+    @DataProvider
+    public Object[][] invalidValidationResponses() {
+
+        return new Object[][]{{"{}"}, {"{\"valid\":\"true\"}"}, {"{\"valid\":null}"}, {"[true]"}, {"nope"}, {""}};
+    }
+
+    @Test(dataProvider = "invalidValidationResponses", expectedExceptions = IOException.class)
+    public void testParseInvalidValidation(String body) throws IOException {
+
+        HttpBotDetectionDecisionProvider.parseValidation(body);
+    }
+
+    @Test
+    public void testValidateWithoutValidateUrlLeavesItToIs() throws BotDetectionException {
+
+        assertEquals(new HttpBotDetectionDecisionProvider().validateToken(new BotDetectionRequest()), null);
+    }
+
     @Test(expectedExceptions = BotDetectionException.class)
     public void testAssessWithoutUrlFails() throws BotDetectionException {
 

@@ -219,6 +219,47 @@ public class BotDetectionService {
     }
 
     /**
+     * Check a captcha token through the configured provider, for callers that have no decision to refer to. Client
+     * details come from the thread's identity context.
+     *
+     * @param token Captcha token.
+     * @return TRUE or FALSE from the provider (or from {@code on_verify_error} if it fails), or null when bot
+     * detection is off or the provider doesn't validate tokens, in which case IS checks the token with Google.
+     */
+    public Boolean validateToken(String token) {
+
+        BotDetectionConfig config = getConfig();
+        if (!config.isEnabled()) {
+            return null;
+        }
+        BotDetectionRequest request = buildRequestFromIdentityContext(null, null, null, null).setCaptchaToken(token);
+        BotDetectionDecisionProvider provider =
+                CaptchaDataHolder.getInstance().getBotDetectionDecisionProvider(config.getProviderName());
+        if (provider == null) {
+            log.warn("Bot detection provider '" + config.getProviderName() + "' is not available to validate a " +
+                    "captcha token. " + (config.isAllowOnVerifyError() ? "Allowing" : "Rejecting") + " it.");
+            return config.isAllowOnVerifyError();
+        }
+        try {
+            initialise(provider, config);
+            Boolean valid = provider.validateToken(request);
+            if (valid != null && log.isDebugEnabled()) {
+                log.debug("Captcha token " + (valid ? "accepted" : "rejected") + " by bot detection provider '" +
+                        provider.getName() + "' for " + request);
+            }
+            return valid;
+        } catch (BotDetectionException | RuntimeException e) {
+            log.warn("Bot detection provider '" + provider.getName() + "' failed to validate a captcha token: " +
+                    e.getMessage() + ". " + (config.isAllowOnVerifyError() ? "Allowing" : "Rejecting") + " it for " +
+                    request);
+            if (log.isDebugEnabled()) {
+                log.debug("Bot detection token validation failure.", e);
+            }
+            return config.isAllowOnVerifyError();
+        }
+    }
+
+    /**
      * Verify the captcha token posted with a login form.
      *
      * @param request        Submit request.
