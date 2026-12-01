@@ -46,6 +46,9 @@ import org.wso2.carbon.identity.application.authentication.framework.config.mode
 import org.wso2.carbon.identity.application.authentication.framework.context.AuthenticationContext;
 import org.wso2.carbon.identity.application.common.model.Property;
 import org.wso2.carbon.identity.application.common.model.User;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionConfig;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecision;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.exception.CaptchaClientException;
 import org.wso2.carbon.identity.captcha.exception.CaptchaException;
 import org.wso2.carbon.identity.captcha.exception.CaptchaServerException;
@@ -82,6 +85,7 @@ import java.util.Map;
 import java.util.Properties;
 
 import javax.servlet.ServletRequest;
+import javax.servlet.http.HttpServletRequest;
 
 import static org.wso2.carbon.identity.captcha.util.CaptchaConstants.BASIC_AUTH_MECHANISM;
 import static org.wso2.carbon.identity.captcha.util.CaptchaConstants.ENABLE_GENERIC_CAPTCHA_VALIDATION;
@@ -124,6 +128,11 @@ public class CaptchaUtil {
                 CaptchaDataHolder.getInstance().setReCaptchaEnabled(true);
                 resolveSecrets(properties);
                 setReCaptchaConfigs(properties);
+                CaptchaDataHolder.getInstance().setBotDetectionConfig(BotDetectionConfig.fromProperties(properties));
+                if (CaptchaDataHolder.getInstance().getBotDetectionConfig().isEnabled()) {
+                    log.info("Bot detection is enabled with provider '" + CaptchaDataHolder.getInstance()
+                            .getBotDetectionConfig().getProviderName() + "'.");
+                }
                 //setSSOLoginConnectorConfigs(properties);
                 //setPathBasedConnectorConfigs(properties);
             } else {
@@ -1026,5 +1035,28 @@ public class CaptchaUtil {
             log.error("Error occurred while retrieving application basic info for app ID: " + appId, e);
             return false;
         }
+    }
+
+    /**
+     * For the login page: what bot detection decided for this login session, asking the provider the first time.
+     *
+     * @param request        Login page request.
+     * @param sessionDataKey sessionDataKey of the login session.
+     * @return "ALLOW", "CAPTCHA" or "BLOCK", or null when bot detection doesn't apply and the page keeps
+     * today's reCaptcha parameter.
+     */
+    public static String getBotDetectionLoginAction(HttpServletRequest request, String sessionDataKey) {
+
+        BotDetectionDecision.Action action =
+                BotDetectionService.getInstance().getLoginAction(request, sessionDataKey, null);
+        return action == null ? null : action.name();
+    }
+
+    /**
+     * @return Page a blocked login is sent to.
+     */
+    public static String getBotDetectionAccessDeniedPage() {
+
+        return BotDetectionService.getInstance().getAccessDeniedPage();
     }
 }

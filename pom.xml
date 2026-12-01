@@ -48,6 +48,7 @@
         <module>components/org.wso2.carbon.identity.recovery.endpoint</module>
         <module>components/org.wso2.carbon.identity.api.user.recovery</module>
         <module>components/org.wso2.carbon.identity.captcha</module>
+        <module>components/org.wso2.carbon.identity.captcha.provider.http</module>
         <module>components/org.wso2.carbon.identity.password.history</module>
         <module>components/org.wso2.carbon.identity.password.policy</module>
         <module>components/org.wso2.carbon.identity.account.suspension.notification.task</module>

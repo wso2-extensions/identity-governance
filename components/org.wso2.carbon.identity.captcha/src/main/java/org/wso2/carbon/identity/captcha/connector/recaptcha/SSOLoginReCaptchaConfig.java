@@ -22,17 +22,22 @@ import org.apache.commons.lang.ArrayUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.apache.hc.core5.http.NameValuePair;
+import org.apache.hc.core5.net.URIBuilder;
 import org.wso2.carbon.identity.application.authentication.framework.AuthenticationFlowHandler;
 import org.wso2.carbon.identity.application.authentication.framework.context.AuthenticationContext;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticatedIdPData;
 import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkUtils;
 import org.wso2.carbon.identity.application.common.model.Property;
 import org.wso2.carbon.identity.base.IdentityRuntimeException;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecision;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.connector.CaptchaPostValidationResponse;
 import org.wso2.carbon.identity.captcha.connector.CaptchaPreValidationResponse;
 import org.wso2.carbon.identity.captcha.exception.CaptchaException;
 import org.wso2.carbon.identity.captcha.internal.CaptchaDataHolder;
 import org.wso2.carbon.identity.captcha.util.CaptchaConstants;
+import org.wso2.carbon.identity.captcha.util.CaptchaHttpServletResponseWrapper;
 import org.wso2.carbon.identity.captcha.util.CaptchaUtil;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
@@ -43,6 +48,7 @@ import org.wso2.carbon.identity.multi.attribute.login.mgt.ResolvedUserResult;
 import org.wso2.carbon.user.core.util.UserCoreUtil;
 import org.wso2.carbon.utils.multitenancy.MultitenantUtils;
 
+import java.net.URISyntaxException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +73,7 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
     private static final Log log = LogFactory.getLog(SSOLoginReCaptchaConfig.class);
 
     private static final String SECURED_DESTINATIONS = "/commonauth,/samlsso,/oauth2";
+    private static final String LOGIN_PAGE = "login.do";
     private static final String USERNAME = "username";
     private static final String PASSWORD = "password";
     private static final String OTPCODE = "OTPCode";
@@ -115,6 +122,13 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
     @Override
     public CaptchaPreValidationResponse preValidate(ServletRequest servletRequest, ServletResponse servletResponse)
             throws CaptchaException {
+
+        BotDetectionDecision.Action botDetectionAction = BotDetectionService.getInstance().getLoginAction(
+                (HttpServletRequest) servletRequest, servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY),
+                servletRequest.getParameter(USERNAME));
+        if (botDetectionAction != null) {
+            return preValidateWithBotDetection(botDetectionAction);
+        }
 
         CaptchaPreValidationResponse preValidationResponse = new CaptchaPreValidationResponse();
 
@@ -185,6 +199,16 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
     public CaptchaPostValidationResponse postValidate(ServletRequest servletRequest, ServletResponse servletResponse)
             throws CaptchaException {
 
+        if (BotDetectionService.getInstance().isEnabled()) {
+            CaptchaPostValidationResponse botDetectionResponse =
+                    postValidateWithBotDetection(servletRequest, servletResponse);
+            if (botDetectionResponse != null) {
+                // Bot detection decided this redirect; the failed-attempt security mechanism doesn't apply.
+                CaptchaConstants.removeEnabledSecurityMechanism();
+                return botDetectionResponse;
+            }
+        }
+
         if (!StringUtils.isBlank(CaptchaConstants.getEnableSecurityMechanism())) {
             CaptchaConstants.removeEnabledSecurityMechanism();
             CaptchaPostValidationResponse validationResponse = new CaptchaPostValidationResponse();
@@ -194,6 +218,119 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
             params.put(CaptchaConstants.RE_CAPTCHA, CaptchaConstants.TRUE);
             validationResponse.setCaptchaAttributes(params);
             return validationResponse;
+        }
+        return null;
+    }
+
+    @Override
+    public boolean verifyCaptcha(ServletRequest servletRequest, ServletResponse servletResponse)
+            throws CaptchaException {
+
+        BotDetectionService service = BotDetectionService.getInstance();
+        if (service.isEnabled()) {
+            // The bot detection provider verifies the token when it supports it; IS no longer calls Google then.
+            String sessionDataKey = servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY);
+            String token = servletRequest.getParameter(CaptchaConstants.RE_CAPTCHA_RESPONSE);
+            Boolean verified = StringUtils.isBlank(token) ? Boolean.FALSE : service.verifyLoginCaptcha(
+                    (HttpServletRequest) servletRequest, sessionDataKey, servletRequest.getParameter(USERNAME), token);
+            if (verified != null) {
+                if (verified) {
+                    service.markLoginCaptchaPassed(sessionDataKey);
+                }
+                return verified;
+            }
+        }
+
+        boolean valid = super.verifyCaptcha(servletRequest, servletResponse);
+        if (valid && service.isEnabled()) {
+            BotDetectionService.getInstance().markLoginCaptchaPassed(
+                    servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY));
+        }
+        return valid;
+    }
+
+    /**
+     * Enforce the bot detection decision on a credential post: block, require a captcha, or let it through.
+     * Post validation still runs, so the redirect back to the login page carries the right reCaptcha parameter.
+     */
+    private CaptchaPreValidationResponse preValidateWithBotDetection(BotDetectionDecision.Action action) {
+
+        CaptchaPreValidationResponse preValidationResponse = new CaptchaPreValidationResponse();
+        preValidationResponse.setPostValidationRequired(true);
+        preValidationResponse.setMaxFailedLimitReached(true);
+
+        if (action == BotDetectionDecision.Action.BLOCK) {
+            preValidationResponse.setBlockRedirectUrl(BotDetectionService.getInstance().getAccessDeniedPage());
+        } else if (action == BotDetectionDecision.Action.CAPTCHA) {
+            Map<String, String> params = new HashMap<>();
+            params.put(CaptchaConstants.RE_CAPTCHA, CaptchaConstants.TRUE);
+            params.put(AUTH_FAILURE, CaptchaConstants.TRUE);
+            params.put(CaptchaConstants.AUTH_FAILURE_MSG, CaptchaConstants.RECAPTCHA_FAIL_MSG_KEY);
+            preValidationResponse.setCaptchaAttributes(params);
+            preValidationResponse.setOnCaptchaFailRedirectUrls(CaptchaUtil.getOnFailedLoginUrls());
+            preValidationResponse.setCaptchaValidationRequired(true);
+        }
+        return preValidationResponse;
+    }
+
+    /**
+     * When the response redirects back to the login page, make its reCaptcha parameter match the bot detection
+     * decision, or send a blocked session to the access-denied page.
+     *
+     * @return Replacement redirect, or null when bot detection doesn't apply or nothing changes.
+     */
+    private CaptchaPostValidationResponse postValidateWithBotDetection(ServletRequest servletRequest,
+                                                                       ServletResponse servletResponse) {
+
+        if (!(servletResponse instanceof CaptchaHttpServletResponseWrapper) ||
+                !((CaptchaHttpServletResponseWrapper) servletResponse).isRedirect()) {
+            return null;
+        }
+        String redirectUrl = ((CaptchaHttpServletResponseWrapper) servletResponse).getRedirectURL();
+        URIBuilder uriBuilder;
+        try {
+            uriBuilder = new URIBuilder(redirectUrl);
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        if (uriBuilder.getPath() == null || !uriBuilder.getPath().endsWith(LOGIN_PAGE)) {
+            return null;
+        }
+
+        String sessionDataKey = getQueryParam(uriBuilder, FrameworkUtils.SESSION_DATA_KEY);
+        BotDetectionDecision.Action action = BotDetectionService.getInstance().getLoginAction(
+                (HttpServletRequest) servletRequest, sessionDataKey, null);
+        if (action == null) {
+            return null;
+        }
+
+        String newRedirectUrl;
+        if (action == BotDetectionDecision.Action.BLOCK) {
+            newRedirectUrl = BotDetectionService.getInstance().getAccessDeniedPage();
+        } else {
+            uriBuilder.removeParameter(CaptchaConstants.RE_CAPTCHA);
+            if (action == BotDetectionDecision.Action.CAPTCHA) {
+                uriBuilder.addParameter(CaptchaConstants.RE_CAPTCHA, CaptchaConstants.TRUE);
+            }
+            try {
+                newRedirectUrl = uriBuilder.build().toString();
+            } catch (URISyntaxException e) {
+                return null;
+            }
+        }
+
+        CaptchaPostValidationResponse postValidationResponse = new CaptchaPostValidationResponse();
+        postValidationResponse.setSuccessfulAttempt(false);
+        postValidationResponse.setRedirectUrl(newRedirectUrl);
+        return postValidationResponse;
+    }
+
+    private static String getQueryParam(URIBuilder uriBuilder, String name) {
+
+        for (NameValuePair pair : uriBuilder.getQueryParams()) {
+            if (name.equals(pair.getName())) {
+                return pair.getValue();
+            }
         }
         return null;
     }

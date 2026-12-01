@@ -68,3 +68,18 @@ recaptcha.threshold.warn={{recaptcha.threshold_warn}}
 
 # reCaptcha API key for enterprise recaptcha
 recaptcha.api.key={{recaptcha.api_key}}
+
+# Bot detection: an external decision service, chosen by provider name, decides whether a protected page shows
+# the captcha. Top-level keys render as bot.detection.<key>; a provider table such as [bot_detection.http]
+# renders as bot.detection.http.<key> and is passed to that provider.
+{% if bot_detection is defined %}
+{% for key, value in bot_detection.items() %}
+{% if value is mapping %}
+{% for provider_key, provider_value in value.items() %}
+bot.detection.{{key}}.{{provider_key}}={{provider_value}}
+{% endfor %}
+{% else %}
+bot.detection.{{key}}={{value}}
+{% endif %}
+{% endfor %}
+{% endif %}

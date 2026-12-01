@@ -74,6 +74,8 @@ public class CaptchaConstants {
     public static final String ENABLE_CAPTCHA_VALIDATION_FOR_LOCAL_OTP_AUTHENTICATORS
             = "Captcha.EnableCaptchaForLocalOTPAuthenticators";
     public static final String RE_CAPTCHA = "reCaptcha";
+
+    public static final String RE_CAPTCHA_RESPONSE = "g-recaptcha-response";
     public static final String AUTH_FAILURE = "authFailure";
     public static final String AUTH_FAILURE_MSG = "authFailureMsg";
     public static final String RECAPTCHA_FAIL_MSG_KEY = "recaptcha.fail.message";

@@ -28,6 +28,8 @@ import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 import org.wso2.carbon.identity.application.authentication.framework.AuthenticationDataPublisher;
 import org.wso2.carbon.identity.application.mgt.ApplicationManagementService;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecisionProvider;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.connector.CaptchaConnector;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.EmailOTPCaptchaConnector;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.GenericAuthenticatorReCaptchaConnector;
@@ -231,5 +233,26 @@ public class CaptchaComponent {
     protected void unsetApplicationManagementService(ApplicationManagementService applicationManagementService) {
 
         CaptchaDataHolder.getInstance().setApplicationManagementService(null);
+    }
+
+    @Reference(
+            name = "BotDetectionDecisionProviders",
+            service = BotDetectionDecisionProvider.class,
+            cardinality = ReferenceCardinality.MULTIPLE,
+            policy = ReferencePolicy.DYNAMIC,
+            unbind = "unsetBotDetectionDecisionProvider")
+    protected void setBotDetectionDecisionProvider(BotDetectionDecisionProvider botDetectionProvider) {
+
+        CaptchaDataHolder.getInstance().addBotDetectionDecisionProvider(botDetectionProvider);
+        BotDetectionService.getInstance().resetProvider(botDetectionProvider.getName());
+        if (log.isDebugEnabled()) {
+            log.debug("Bot detection provider registered: " + botDetectionProvider.getName());
+        }
+    }
+
+    protected void unsetBotDetectionDecisionProvider(BotDetectionDecisionProvider botDetectionProvider) {
+
+        CaptchaDataHolder.getInstance().removeBotDetectionDecisionProvider(botDetectionProvider);
+        BotDetectionService.getInstance().resetProvider(botDetectionProvider.getName());
     }
 }

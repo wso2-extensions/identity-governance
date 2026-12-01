@@ -30,6 +30,8 @@ public class CaptchaPreValidationResponse {
 
     private boolean captchaValidationRequired;
 
+    private String blockRedirectUrl;
+
     private boolean maxFailedLimitReached;
 
     private boolean enableCaptchaForRequestPath;
@@ -102,5 +104,20 @@ public class CaptchaPreValidationResponse {
 
     public void setWrappedHttpServletRequest(HttpServletRequest wrappedHttpServletRequest) {
         this.wrappedHttpServletRequest = wrappedHttpServletRequest;
+    }
+
+    /**
+     * When set, the request is blocked: the filter redirects here without running the rest of the chain.
+     *
+     * @return Redirect URL for a blocked request, or null.
+     */
+    public String getBlockRedirectUrl() {
+
+        return blockRedirectUrl;
+    }
+
+    public void setBlockRedirectUrl(String blockRedirectUrl) {
+
+        this.blockRedirectUrl = blockRedirectUrl;
     }
 }

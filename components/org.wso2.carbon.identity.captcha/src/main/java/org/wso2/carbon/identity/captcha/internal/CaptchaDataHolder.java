@@ -19,6 +19,8 @@
 package org.wso2.carbon.identity.captcha.internal;
 
 import org.wso2.carbon.identity.application.mgt.ApplicationManagementService;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionConfig;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecisionProvider;
 import org.wso2.carbon.identity.captcha.connector.CaptchaConnector;
 import org.wso2.carbon.identity.governance.IdentityGovernanceService;
 import org.wso2.carbon.identity.handler.event.account.lock.service.AccountLockService;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Captcha Data Holder.
@@ -81,6 +84,10 @@ public class CaptchaDataHolder {
     private boolean forcefullyEnabledRecaptchaForAllTenants;
 
     private List<String> reCaptchaBypassedApiEndpoints = new ArrayList<>();
+
+    private volatile BotDetectionConfig botDetectionConfig = BotDetectionConfig.disabled();
+
+    private final Map<String, BotDetectionDecisionProvider> botDetectionProviders = new ConcurrentHashMap<>();
 
     private CaptchaDataHolder() {
 
@@ -292,5 +299,30 @@ public class CaptchaDataHolder {
     public void setReCaptchaBypassedApiEndpoints(List<String> reCaptchaBypassedApiEndpoints) {
 
         this.reCaptchaBypassedApiEndpoints = reCaptchaBypassedApiEndpoints;
+    }
+
+    public BotDetectionConfig getBotDetectionConfig() {
+
+        return botDetectionConfig;
+    }
+
+    public void setBotDetectionConfig(BotDetectionConfig botDetectionConfig) {
+
+        this.botDetectionConfig = botDetectionConfig == null ? BotDetectionConfig.disabled() : botDetectionConfig;
+    }
+
+    public BotDetectionDecisionProvider getBotDetectionDecisionProvider(String name) {
+
+        return name == null ? null : botDetectionProviders.get(name);
+    }
+
+    public void addBotDetectionDecisionProvider(BotDetectionDecisionProvider provider) {
+
+        botDetectionProviders.put(provider.getName(), provider);
+    }
+
+    public void removeBotDetectionDecisionProvider(BotDetectionDecisionProvider provider) {
+
+        botDetectionProviders.remove(provider.getName(), provider);
     }
 }

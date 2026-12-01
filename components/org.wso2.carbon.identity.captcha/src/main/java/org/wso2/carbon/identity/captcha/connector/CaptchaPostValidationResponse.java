@@ -32,6 +32,8 @@ public class CaptchaPostValidationResponse {
 
     private Map<String, String> captchaAttributes;
 
+    private String redirectUrl;
+
     public boolean isSuccessfulAttempt() {
         return successfulAttempt;
     }
@@ -57,5 +59,20 @@ public class CaptchaPostValidationResponse {
 
     public void setCaptchaAttributes(Map<String, String> captchaAttributes) {
         this.captchaAttributes = captchaAttributes;
+    }
+
+    /**
+     * When set and the response is a redirect, the filter redirects here instead of the original location.
+     *
+     * @return Replacement redirect URL, or null.
+     */
+    public String getRedirectUrl() {
+
+        return redirectUrl;
+    }
+
+    public void setRedirectUrl(String redirectUrl) {
+
+        this.redirectUrl = redirectUrl;
     }
 }
