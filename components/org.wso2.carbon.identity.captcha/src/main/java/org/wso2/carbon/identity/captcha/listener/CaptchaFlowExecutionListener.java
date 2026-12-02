@@ -111,17 +111,12 @@ public class CaptchaFlowExecutionListener extends AbstractFlowExecutionListener 
     }
 
     /**
-     * Bot detection decides whether the next page keeps its CAPTCHA component. Asks once per flow, and only when
-     * the page has one.
+     * The organization's bot challenge service decides whether the next page keeps its CAPTCHA component. Asks
+     * once per flow, and only when the page has one. Without the service, the page keeps today's behaviour.
      */
     private void applyBotDetection(FlowExecutionStep step, FlowExecutionContext context) throws FlowEngineException {
 
         if (step == null || step.getData() == null || !hasCaptchaComponent(step.getData().getComponents())) {
-            return;
-        }
-
-        if (Boolean.parseBoolean(String.valueOf(context.getProperty(BotDetectionService.CAPTCHA_PASSED_PROPERTY)))) {
-            removeCaptchaComponents(step.getData().getComponents());
             return;
         }
 
@@ -131,6 +126,11 @@ public class CaptchaFlowExecutionListener extends AbstractFlowExecutionListener 
             BotDetectionRequest request = service.buildRequestFromIdentityContext(context.getFlowType(),
                     context.getContextIdentifier(), context.getTenantDomain(), context.getApplicationId());
             BotDetectionDecision decision = service.getDecision(request);
+            if (decision == null) {
+                // The organization's bot challenge service isn't on: today's behaviour.
+                addCaptchaKeys(step, context);
+                return;
+            }
             action = decision.getAction();
             context.setProperty(BotDetectionService.DECISION_PROPERTY, action.name());
             if (decision.getReference() != null) {
@@ -271,15 +271,12 @@ public class CaptchaFlowExecutionListener extends AbstractFlowExecutionListener 
         }
 
         try {
-            // The bot detection provider verifies the token when it supports it; otherwise IS checks it with Google.
+            // The organization's bot challenge service verifies the token when it is on; otherwise IS checks it
+            // with Google.
             Boolean verified = verifyWithBotDetection(flowExecutionContext, captchaResponse);
             boolean valid = verified != null ? verified : CaptchaUtil.isValidCaptcha(captchaResponse);
             if (!valid) {
                 throw getFlowEngineClientException(flowId, flowExecutionContext.getFlowType());
-            }
-            if (BotDetectionService.getInstance().isEnabled()) {
-                // Remember the pass, so later pages of this flow aren't challenged again.
-                flowExecutionContext.setProperty(BotDetectionService.CAPTCHA_PASSED_PROPERTY, true);
             }
         } catch (CaptchaClientException e) {
             throw getFlowEngineClientException(flowId, flowExecutionContext.getFlowType());

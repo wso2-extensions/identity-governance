@@ -21,7 +21,8 @@ package org.wso2.carbon.identity.captcha.botdetection;
 import org.apache.commons.lang.StringUtils;
 
 /**
- * Decision returned by a {@link BotDetectionDecisionProvider}.
+ * Answer to a bot challenge decision: what IS should do with the request, and the bot challenge service's reference
+ * for it.
  */
 public class BotDetectionDecision {
 
@@ -78,7 +79,7 @@ public class BotDetectionDecision {
     }
 
     /**
-     * Provider's own reference for this decision, used in logs.
+     * The bot challenge service's reference for this decision, sent back with the token on verification.
      *
      * @return Reference, or null.
      */

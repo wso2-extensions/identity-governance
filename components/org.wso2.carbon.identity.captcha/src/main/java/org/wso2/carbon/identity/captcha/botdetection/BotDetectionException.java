@@ -19,7 +19,7 @@
 package org.wso2.carbon.identity.captcha.botdetection;
 
 /**
- * Thrown by a {@link BotDetectionDecisionProvider} when it can't reach a decision.
+ * Thrown when the bot challenge service can't be reached or doesn't give a usable answer.
  */
 public class BotDetectionException extends Exception {
 

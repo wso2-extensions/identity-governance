@@ -26,6 +26,9 @@
     <test name="Bot-Detection-Tests" preserve-order="true" parallel="false">
         <classes>
             <class name="org.wso2.carbon.identity.captcha.botdetection.BotDetectionConfigTest"/>
+            <class name="org.wso2.carbon.identity.captcha.botdetection.BotChallengeServiceSettingsTest"/>
+            <class name="org.wso2.carbon.identity.captcha.botdetection.BotChallengeServiceConnectorTest"/>
+            <class name="org.wso2.carbon.identity.captcha.botdetection.BotChallengeServiceClientTest"/>
             <class name="org.wso2.carbon.identity.captcha.function.SkipLoginCaptchaFunctionImplTest"/>
         </classes>
     </test>

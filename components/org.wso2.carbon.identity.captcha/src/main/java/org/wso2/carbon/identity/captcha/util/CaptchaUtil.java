@@ -130,10 +130,6 @@ public class CaptchaUtil {
                 resolveSecrets(properties);
                 setReCaptchaConfigs(properties);
                 CaptchaDataHolder.getInstance().setBotDetectionConfig(BotDetectionConfig.fromProperties(properties));
-                if (CaptchaDataHolder.getInstance().getBotDetectionConfig().isEnabled()) {
-                    log.info("Bot detection is enabled with provider '" + CaptchaDataHolder.getInstance()
-                            .getBotDetectionConfig().getProviderName() + "'.");
-                }
                 //setSSOLoginConnectorConfigs(properties);
                 //setPathBasedConnectorConfigs(properties);
             } else {
@@ -1057,9 +1053,6 @@ public class CaptchaUtil {
      */
     public static String getBotDetectionLoginAction(HttpServletRequest request, String sessionDataKey) {
 
-        if (isLoginCaptchaSkipped(sessionDataKey)) {
-            return BotDetectionDecision.Action.ALLOW.name();
-        }
         BotDetectionDecision.Action action =
                 BotDetectionService.getInstance().getLoginAction(request, sessionDataKey, null);
         return action == null ? null : action.name();

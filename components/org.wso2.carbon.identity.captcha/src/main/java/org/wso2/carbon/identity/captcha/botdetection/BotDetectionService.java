@@ -31,18 +31,27 @@ import org.wso2.carbon.identity.captcha.util.CaptchaUtil;
 import org.wso2.carbon.identity.core.context.IdentityContext;
 import org.wso2.carbon.identity.core.context.model.Header;
 import org.wso2.carbon.identity.core.context.model.Request;
+import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.governance.IdentityGovernanceException;
 import org.wso2.carbon.identity.governance.IdentityGovernanceService;
 
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Locale;
+import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 
 /**
- * Entry point the captcha hook points use to ask the configured {@link BotDetectionDecisionProvider} whether a request
- * needs a captcha. Applies the failure policy, so callers always get a decision.
+ * Entry point the captcha hook points use to ask an organization's bot challenge service whether a request needs
+ * a captcha, and to have it verify captcha tokens. Applies the organization's failure policies, so callers always
+ * get an answer when the service is on.
+ * <p>
+ * Order of checks for a login: the organization protects login with reCAPTCHA (otherwise nothing happens); the
+ * application's script didn't call skipLoginCaptcha (otherwise no captcha); a decision is already stored for the
+ * session (reuse it); the organization turned on the bot challenge service (otherwise today's rule applies).
  */
 public class BotDetectionService {
 
@@ -51,9 +60,7 @@ public class BotDetectionService {
 
     /** Context property holding the stored decision (an {@link BotDetectionDecision.Action} name). */
     public static final String DECISION_PROPERTY = "botDetection.decision";
-    /** Context property set to "true" once the user passed the captcha in this session or flow. */
-    public static final String CAPTCHA_PASSED_PROPERTY = "botDetection.captchaPassed";
-    /** Context property holding the provider's reference for the stored decision, sent back on verify. */
+    /** Context property holding the service's reference for the stored decision, sent back on verification. */
     public static final String REFERENCE_PROPERTY = "botDetection.reference";
 
     private static final String USER_AGENT_HEADER = "User-Agent";
@@ -61,8 +68,7 @@ public class BotDetectionService {
             CaptchaConstants.ReCaptchaConnectorPropertySuffixes.ENABLE_ALWAYS;
     private static final String SSO_LOGIN_ENABLE = CaptchaConstants.SSO_LOGIN_RECAPTCHA_CONNECTOR_NAME +
             CaptchaConstants.ReCaptchaConnectorPropertySuffixes.ENABLE;
-
-    private final Set<String> initialisedProviders = ConcurrentHashMap.newKeySet();
+    private static final String[] CONNECTOR_PROPERTIES = new BotChallengeServiceConnector().getPropertyNames();
 
     private BotDetectionService() {
 
@@ -74,7 +80,7 @@ public class BotDetectionService {
     }
 
     /**
-     * @return True if bot detection is enabled with a provider. When false, hook points keep today's rule.
+     * @return True if the server allows bot detection. Each organization still has to turn its service on.
      */
     public boolean isEnabled() {
 
@@ -87,75 +93,102 @@ public class BotDetectionService {
     }
 
     /**
-     * Ask the configured provider for a decision. Never throws: if the provider is missing, fails or answers
-     * nothing, the configured failure policy ({@code on_error}, default captcha) is returned.
+     * Resolve an organization's Bot Challenge Service settings.
      *
-     * @param request Request details.
-     * @return Decision.
+     * @param tenantDomain Tenant domain.
+     * @return Settings, or null when the server or the organization hasn't turned the service on.
+     * @throws BotDetectionException If the service is on but can't be used as configured.
+     */
+    public BotChallengeServiceSettings getSettings(String tenantDomain) throws BotDetectionException {
+
+        BotDetectionConfig config = getConfig();
+        if (!config.isEnabled() || StringUtils.isBlank(tenantDomain)) {
+            return null;
+        }
+        IdentityGovernanceService governanceService = CaptchaDataHolder.getInstance().getIdentityGovernanceService();
+        if (governanceService == null) {
+            return null;
+        }
+        Map<String, String> values = new HashMap<>();
+        try {
+            Property[] properties = governanceService.getConfiguration(CONNECTOR_PROPERTIES, tenantDomain);
+            if (properties != null) {
+                for (Property property : properties) {
+                    if (property != null && property.getName() != null) {
+                        values.put(property.getName(), property.getValue());
+                    }
+                }
+            }
+        } catch (IdentityGovernanceException | IdentityRuntimeException e) {
+            throw new BotDetectionException("Unable to load the Bot Challenge Service settings of " + tenantDomain, e);
+        }
+        return BotChallengeServiceSettings.resolve(values, config);
+    }
+
+    /**
+     * Ask the organization's bot challenge service for a decision.
+     *
+     * @param request Request details, with the tenant set.
+     * @return The decision, the failure policy's decision if the service fails, or null when the service isn't on
+     * for the organization, in which case callers keep today's rule.
      */
     public BotDetectionDecision getDecision(BotDetectionRequest request) {
 
-        BotDetectionConfig config = getConfig();
-        if (!config.isEnabled()) {
-            return BotDetectionDecision.of(BotDetectionDecision.Action.ALLOW);
-        }
-
-        BotDetectionDecisionProvider provider =
-                CaptchaDataHolder.getInstance().getBotDetectionDecisionProvider(config.getProviderName());
-        if (provider == null) {
-            log.warn("Bot detection provider '" + config.getProviderName() + "' is not available. Applying the " +
-                    "failure policy (" + config.getOnError() + ") for " + request);
-            return failureDecision(config);
-        }
-
+        BotChallengeServiceSettings settings;
         try {
-            initialise(provider, config);
-            BotDetectionDecision decision = provider.decide(request);
-            if (decision == null) {
-                log.warn("Bot detection provider '" + provider.getName() + "' returned no decision. Applying the " +
-                        "failure policy (" + config.getOnError() + ") for " + request);
-                return failureDecision(config);
-            }
+            settings = getSettings(request.getTenantDomain());
+        } catch (BotDetectionException e) {
+            log.warn(e.getMessage() + ". Showing the captcha for " + request);
+            return BotDetectionDecision.of(BotDetectionDecision.Action.CAPTCHA);
+        }
+        if (settings == null) {
+            return null;
+        }
+        try {
+            BotDetectionDecision decision = BotChallengeServiceClient.getInstance()
+                    .decide(settings, request, getConfig().getRetryCount());
             if (log.isDebugEnabled()) {
-                log.debug("Bot detection decision " + decision + " from provider '" + provider.getName() +
-                        "' for " + request);
+                log.debug("Bot challenge decision " + decision + " for " + request);
             }
             return decision;
         } catch (BotDetectionException | RuntimeException e) {
-            log.warn("Bot detection provider '" + provider.getName() + "' failed: " + e.getMessage() +
-                    ". Applying the failure policy (" + config.getOnError() + ") for " + request);
+            BotDetectionDecision.Action fallback = settings.isAllowOnError() ? BotDetectionDecision.Action.ALLOW :
+                    BotDetectionDecision.Action.CAPTCHA;
+            log.warn("Bot challenge service decision failed: " + e.getMessage() + ". Applying " + fallback +
+                    " for " + request);
             if (log.isDebugEnabled()) {
-                log.debug("Bot detection provider failure.", e);
+                log.debug("Bot challenge service decision failure.", e);
             }
-            return failureDecision(config);
+            return BotDetectionDecision.of(fallback);
         }
     }
 
     /**
-     * Decision for a login session: the stored one, or the provider's answer the first time, which is then stored
-     * in the authentication context. A session that already passed the captcha gets ALLOW.
+     * Decision for a login session, in this order: the organization must protect login with reCAPTCHA; an
+     * application script that called skipLoginCaptcha gets ALLOW; a stored decision is reused; otherwise the
+     * organization's bot challenge service is asked once and its answer stored in the authentication context.
      *
      * @param request        Current HTTP request.
      * @param sessionDataKey sessionDataKey of the login session.
      * @param username       Username, if known.
-     * @return The action, or null when bot detection doesn't apply: it is disabled, the session is unknown, or
-     * the organization hasn't turned on reCaptcha for login. Callers then keep today's rule.
+     * @return The action, or null when nothing here applies and callers keep today's rule: the session is
+     * unknown, the organization doesn't protect login, or its bot challenge service isn't on.
      */
     public BotDetectionDecision.Action getLoginAction(HttpServletRequest request, String sessionDataKey,
                                                       String username) {
 
-        if (!isEnabled() || StringUtils.isBlank(sessionDataKey)) {
+        if (StringUtils.isBlank(sessionDataKey)) {
             return null;
         }
         AuthenticationContext context = FrameworkUtils.getAuthenticationContextFromCache(sessionDataKey);
-        if (CaptchaUtil.isLoginCaptchaSkipped(context)) {
-            return BotDetectionDecision.Action.ALLOW;
-        }
         if (context == null || !isLoginProtected(getTenant(context))) {
             return null;
         }
-        if (CaptchaConstants.TRUE.equals(context.getProperty(CAPTCHA_PASSED_PROPERTY))) {
+        if (CaptchaUtil.isLoginCaptchaSkipped(context)) {
             return BotDetectionDecision.Action.ALLOW;
+        }
+        if (!isEnabled()) {
+            return null;
         }
 
         Object stored = context.getProperty(DECISION_PROPERTY);
@@ -164,102 +197,74 @@ public class BotDetectionService {
         }
 
         BotDetectionDecision decision = getDecision(buildRequest(request, BotDetectionRequest.FLOW_TYPE_LOGIN,
-                sessionDataKey, getTenant(context), context.getServiceProviderName(), username));
+                sessionDataKey, getTenant(context), context.getServiceProviderName(), username)
+                .setApplicationId(context.getServiceProviderResourceId()));
+        if (decision == null) {
+            return null;
+        }
         context.setProperty(DECISION_PROPERTY, decision.getAction().name());
         if (decision.getReference() != null) {
             context.setProperty(REFERENCE_PROPERTY, decision.getReference());
         }
         FrameworkUtils.addAuthenticationContextToCache(sessionDataKey, context);
         if (log.isDebugEnabled()) {
-            log.debug("Stored bot detection decision " + decision + " for login session " + sessionDataKey);
+            log.debug("Stored bot challenge decision " + decision + " for login session " + sessionDataKey);
         }
         return decision.getAction();
     }
 
     /**
-     * Verify a captcha token through the configured provider.
+     * Have the organization's bot challenge service verify a captcha token.
      *
-     * @param request Request details, with the token and the decision's reference set.
-     * @return TRUE if the provider accepted the token, FALSE if it rejected it (or failed and {@code on_verify_error}
-     * isn't "allow"), or null when bot detection is off or the provider doesn't verify tokens, in which case IS
-     * verifies the token with Google as before.
+     * @param request Request details, with the tenant and token set, and the decision's reference if there was one.
+     * @return TRUE if the service accepted the token, FALSE if it rejected it (or failed, unless the organization
+     * allows submits on verification failures), or null when the service isn't on for the organization, in which
+     * case IS checks the token with Google as before.
      */
     public Boolean verify(BotDetectionRequest request) {
 
-        BotDetectionConfig config = getConfig();
-        if (!config.isEnabled()) {
+        BotChallengeServiceSettings settings;
+        try {
+            settings = getSettings(request.getTenantDomain());
+        } catch (BotDetectionException e) {
+            log.warn(e.getMessage() + ". Rejecting the captcha token for " + request);
+            return Boolean.FALSE;
+        }
+        if (settings == null) {
             return null;
         }
-        BotDetectionDecisionProvider provider =
-                CaptchaDataHolder.getInstance().getBotDetectionDecisionProvider(config.getProviderName());
-        if (provider == null) {
-            log.warn("Bot detection provider '" + config.getProviderName() + "' is not available to verify the " +
-                    "captcha token for " + request + ". " + (config.isAllowOnVerifyError() ? "Allowing" : "Rejecting") +
-                    " the submit.");
-            return config.isAllowOnVerifyError();
-        }
         try {
-            initialise(provider, config);
-            BotDetectionDecision result = provider.verify(request);
-            if (result == null) {
-                return null;
-            }
-            boolean valid = result.getAction() == BotDetectionDecision.Action.ALLOW;
+            boolean valid = BotChallengeServiceClient.getInstance()
+                    .verify(settings, request, getConfig().getRetryCount());
             if (log.isDebugEnabled()) {
-                log.debug("Captcha token " + (valid ? "accepted" : "rejected") + " by bot detection provider '" +
-                        provider.getName() + "' for " + request);
+                log.debug("Captcha token " + (valid ? "accepted" : "rejected") + " by the bot challenge service for " +
+                        request);
             }
             return valid;
         } catch (BotDetectionException | RuntimeException e) {
-            log.warn("Bot detection provider '" + provider.getName() + "' failed to verify the captcha token: " +
-                    e.getMessage() + ". " + (config.isAllowOnVerifyError() ? "Allowing" : "Rejecting") +
-                    " the submit for " + request);
+            log.warn("Bot challenge service verification failed: " + e.getMessage() + ". " +
+                    (settings.isAllowOnVerifyError() ? "Accepting" : "Rejecting") + " the submit for " + request);
             if (log.isDebugEnabled()) {
-                log.debug("Bot detection verification failure.", e);
+                log.debug("Bot challenge service verification failure.", e);
             }
-            return config.isAllowOnVerifyError();
+            return settings.isAllowOnVerifyError();
         }
     }
 
     /**
-     * Check a captcha token through the configured provider, for callers that have no decision to refer to. Client
-     * details come from the thread's identity context.
+     * Verify a captcha token for a caller that has no decision to refer to, such as recovery or self sign-up. The
+     * tenant and client details come from the thread's context.
      *
      * @param token Captcha token.
-     * @return TRUE or FALSE from the provider (or from {@code on_verify_error} if it fails), or null when bot
-     * detection is off or the provider doesn't validate tokens, in which case IS checks the token with Google.
+     * @return As {@link #verify(BotDetectionRequest)}.
      */
     public Boolean validateToken(String token) {
 
-        BotDetectionConfig config = getConfig();
-        if (!config.isEnabled()) {
+        if (!isEnabled()) {
             return null;
         }
-        BotDetectionRequest request = buildRequestFromIdentityContext(null, null, null, null).setCaptchaToken(token);
-        BotDetectionDecisionProvider provider =
-                CaptchaDataHolder.getInstance().getBotDetectionDecisionProvider(config.getProviderName());
-        if (provider == null) {
-            log.warn("Bot detection provider '" + config.getProviderName() + "' is not available to validate a " +
-                    "captcha token. " + (config.isAllowOnVerifyError() ? "Allowing" : "Rejecting") + " it.");
-            return config.isAllowOnVerifyError();
-        }
-        try {
-            initialise(provider, config);
-            Boolean valid = provider.validateToken(request);
-            if (valid != null && log.isDebugEnabled()) {
-                log.debug("Captcha token " + (valid ? "accepted" : "rejected") + " by bot detection provider '" +
-                        provider.getName() + "' for " + request);
-            }
-            return valid;
-        } catch (BotDetectionException | RuntimeException e) {
-            log.warn("Bot detection provider '" + provider.getName() + "' failed to validate a captcha token: " +
-                    e.getMessage() + ". " + (config.isAllowOnVerifyError() ? "Allowing" : "Rejecting") + " it for " +
-                    request);
-            if (log.isDebugEnabled()) {
-                log.debug("Bot detection token validation failure.", e);
-            }
-            return config.isAllowOnVerifyError();
-        }
+        String tenantDomain = IdentityTenantUtil.getTenantDomainFromContext();
+        return verify(buildRequestFromIdentityContext(null, null, tenantDomain, null).setCaptchaToken(token));
     }
 
     /**
@@ -279,31 +284,14 @@ public class BotDetectionService {
         }
         AuthenticationContext context = StringUtils.isBlank(sessionDataKey) ? null :
                 FrameworkUtils.getAuthenticationContextFromCache(sessionDataKey);
-        String tenant = context == null ? null : getTenant(context);
-        String application = context == null ? null : context.getServiceProviderName();
+        String tenant = context == null ? IdentityTenantUtil.getTenantDomainFromContext() : getTenant(context);
         Object reference = context == null ? null : context.getProperty(REFERENCE_PROPERTY);
         BotDetectionRequest botDetectionRequest = buildRequest(request, BotDetectionRequest.FLOW_TYPE_LOGIN,
-                sessionDataKey, tenant, application, username)
+                sessionDataKey, tenant, context == null ? null : context.getServiceProviderName(), username)
+                .setApplicationId(context == null ? null : context.getServiceProviderResourceId())
                 .setCaptchaToken(token)
                 .setReference(reference == null ? null : reference.toString());
         return verify(botDetectionRequest);
-    }
-
-    /**
-     * Record that the user passed the captcha in this login session, so later steps aren't challenged again.
-     *
-     * @param sessionDataKey sessionDataKey of the login session.
-     */
-    public void markLoginCaptchaPassed(String sessionDataKey) {
-
-        if (StringUtils.isBlank(sessionDataKey)) {
-            return;
-        }
-        AuthenticationContext context = FrameworkUtils.getAuthenticationContextFromCache(sessionDataKey);
-        if (context != null) {
-            context.setProperty(CAPTCHA_PASSED_PROPERTY, CaptchaConstants.TRUE);
-            FrameworkUtils.addAuthenticationContextToCache(sessionDataKey, context);
-        }
     }
 
     /**
@@ -356,13 +344,12 @@ public class BotDetectionService {
      * @param sessionId    sessionDataKey.
      * @param tenantDomain Tenant domain.
      * @param application  Application name, if known.
-     * @param username     Username, if known. Dropped unless {@code send_username} is enabled.
+     * @param username     Username, if known. Sent only when the organization allows it.
      * @return Bot detection request.
      */
     public BotDetectionRequest buildRequest(HttpServletRequest httpRequest, String flowType, String sessionId,
                                             String tenantDomain, String application, String username) {
 
-        BotDetectionConfig config = getConfig();
         return new BotDetectionRequest()
                 .setFlowType(flowType)
                 .setSessionId(sessionId)
@@ -370,43 +357,53 @@ public class BotDetectionService {
                 .setApplication(application)
                 .setClientIp(IdentityUtil.getClientIpAddress(httpRequest))
                 .setUserAgent(httpRequest.getHeader(USER_AGENT_HEADER))
-                .setCorrelationId(httpRequest.getHeader(config.getCorrelationHeader()))
+                .setCorrelationId(httpRequest.getHeader(getConfig().getCorrelationHeader()))
                 .setRequestPath(httpRequest.getRequestURI())
-                .setUsername(config.isSendUsername() ? StringUtils.trimToNull(username) : null);
+                .setUsername(StringUtils.trimToNull(username))
+                .setHeaders(getHeaders(httpRequest));
     }
 
     /**
-     * Build a request from the thread's identity context, used by flow listeners, which don't get the
-     * HTTP request.
+     * Build a request from the thread's identity context, used by flow listeners, which don't get the HTTP request,
+     * and by token checks that have no login session.
      *
-     * @param flowType     Flow type.
-     * @param flowId       Flow ID.
-     * @param tenantDomain Tenant domain.
-     * @param application  Application ID, if known.
+     * @param flowType      Flow type.
+     * @param flowId        Flow ID.
+     * @param tenantDomain  Tenant domain.
+     * @param applicationId Application ID, if known.
      * @return Bot detection request.
      */
     public BotDetectionRequest buildRequestFromIdentityContext(String flowType, String flowId, String tenantDomain,
-                                                               String application) {
+                                                               String applicationId) {
 
         BotDetectionRequest botDetectionRequest = new BotDetectionRequest()
                 .setFlowType(flowType)
                 .setSessionId(flowId)
                 .setTenantDomain(tenantDomain)
-                .setApplication(application);
+                .setApplicationId(applicationId);
 
         IdentityContext identityContext = IdentityContext.getThreadLocalIdentityContext();
         Request request = identityContext == null ? null : identityContext.getRequest();
         if (request == null) {
             if (log.isDebugEnabled()) {
                 log.debug("No request in the identity context for flow " + flowId +
-                        ". Sending the bot detection request without client details.");
+                        ". Sending the bot challenge request without client details.");
             }
             return botDetectionRequest;
         }
+        Map<String, List<String>> headers = new HashMap<>();
+        if (request.getHeaders() != null) {
+            for (Header header : request.getHeaders()) {
+                if (header != null && header.getName() != null) {
+                    headers.put(header.getName().toLowerCase(Locale.ROOT), header.getValue());
+                }
+            }
+        }
         return botDetectionRequest
                 .setClientIp(request.getIpAddress())
-                .setUserAgent(getHeader(request.getHeaders(), USER_AGENT_HEADER))
-                .setCorrelationId(getHeader(request.getHeaders(), getConfig().getCorrelationHeader()));
+                .setUserAgent(first(headers, USER_AGENT_HEADER))
+                .setCorrelationId(first(headers, getConfig().getCorrelationHeader()))
+                .setHeaders(headers);
     }
 
     /**
@@ -418,45 +415,28 @@ public class BotDetectionService {
                 "Your request could not be processed. Please contact your administrator.");
     }
 
-    private void initialise(BotDetectionDecisionProvider provider, BotDetectionConfig config) {
+    private static Map<String, List<String>> getHeaders(HttpServletRequest request) {
 
-        if (initialisedProviders.contains(provider.getName())) {
-            return;
+        Enumeration<String> names = request.getHeaderNames();
+        if (names == null) {
+            return Collections.emptyMap();
         }
-        synchronized (this) {
-            if (!initialisedProviders.contains(provider.getName())) {
-                provider.init(config.getProviderProperties());
-                initialisedProviders.add(provider.getName());
-            }
+        Map<String, List<String>> headers = new HashMap<>();
+        while (names.hasMoreElements()) {
+            String name = names.nextElement();
+            Enumeration<String> values = request.getHeaders(name);
+            headers.put(name.toLowerCase(Locale.ROOT), values == null ? Collections.emptyList() :
+                    Collections.list(values));
         }
+        return headers;
     }
 
-    /**
-     * Forget that a provider was initialised, so a re-registered provider is initialised again.
-     *
-     * @param providerName Provider name.
-     */
-    public void resetProvider(String providerName) {
+    private static String first(Map<String, List<String>> headers, String name) {
 
-        initialisedProviders.remove(providerName);
-    }
-
-    private static BotDetectionDecision failureDecision(BotDetectionConfig config) {
-
-        return new BotDetectionDecision(config.getOnError(), "on_error");
-    }
-
-    private static String getHeader(List<Header> headers, String name) {
-
-        if (headers == null || StringUtils.isBlank(name)) {
+        if (StringUtils.isBlank(name)) {
             return null;
         }
-        for (Header header : headers) {
-            if (header != null && name.equalsIgnoreCase(header.getName()) && header.getValue() != null &&
-                    !header.getValue().isEmpty()) {
-                return header.getValue().get(0);
-            }
-        }
-        return null;
+        List<String> values = headers.get(name.toLowerCase(Locale.ROOT));
+        return values == null || values.isEmpty() ? null : values.get(0);
     }
 }

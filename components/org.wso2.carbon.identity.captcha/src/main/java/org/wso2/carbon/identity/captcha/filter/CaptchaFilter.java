@@ -72,7 +72,7 @@ public class CaptchaFilter implements Filter {
         try {
 
             if (!CaptchaDataHolder.getInstance().isReCaptchaEnabled() ||
-                    isCaptchaDisabledForConsoleLogin(servletRequest) || isLoginCaptchaSkipped(servletRequest)) {
+                    isCaptchaDisabledForConsoleLogin(servletRequest)) {
                 filterChain.doFilter(servletRequest, servletResponse);
                 return;
             }
@@ -220,20 +220,6 @@ public class CaptchaFilter implements Filter {
         } else {
             filterChain.doFilter(servletRequest, servletResponse);
         }
-    }
-
-    private boolean isLoginCaptchaSkipped(ServletRequest servletRequest) {
-
-        if (!(servletRequest instanceof HttpServletRequest) ||
-                !COMMON_AUTH_REQUEST_URI.equals(((HttpServletRequest) servletRequest).getRequestURI())) {
-            return false;
-        }
-        boolean skipped = CaptchaUtil.isLoginCaptchaSkipped(
-                servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY));
-        if (skipped && log.isDebugEnabled()) {
-            log.debug("Skipping captcha validation: the application's adaptive script turned it off for this login.");
-        }
-        return skipped;
     }
 
     private boolean isCaptchaDisabledForConsoleLogin(ServletRequest servletRequest) {

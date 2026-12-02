@@ -116,6 +116,14 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
             return false;
         }
 
+        // Checked after the organization's switch: an application's script can turn the login captcha off.
+        if (CaptchaUtil.isLoginCaptchaSkipped(servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY))) {
+            if (log.isDebugEnabled()) {
+                log.debug("Login captcha skipped: the application's adaptive script turned it off for this login.");
+            }
+            return false;
+        }
+
         return true;
     }
 
@@ -227,26 +235,17 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
             throws CaptchaException {
 
         BotDetectionService service = BotDetectionService.getInstance();
-        if (service.isEnabled()) {
-            // The bot detection provider verifies the token when it supports it; IS no longer calls Google then.
-            String sessionDataKey = servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY);
-            String token = servletRequest.getParameter(CaptchaConstants.RE_CAPTCHA_RESPONSE);
-            Boolean verified = StringUtils.isBlank(token) ? Boolean.FALSE : service.verifyLoginCaptcha(
-                    (HttpServletRequest) servletRequest, sessionDataKey, servletRequest.getParameter(USERNAME), token);
+        String token = servletRequest.getParameter(CaptchaConstants.RE_CAPTCHA_RESPONSE);
+        if (service.isEnabled() && StringUtils.isNotBlank(token)) {
+            // When the organization's bot challenge service is on, it verifies the token; IS doesn't call Google.
+            Boolean verified = service.verifyLoginCaptcha((HttpServletRequest) servletRequest,
+                    servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY),
+                    servletRequest.getParameter(USERNAME), token);
             if (verified != null) {
-                if (verified) {
-                    service.markLoginCaptchaPassed(sessionDataKey);
-                }
                 return verified;
             }
         }
-
-        boolean valid = super.verifyCaptcha(servletRequest, servletResponse);
-        if (valid && service.isEnabled()) {
-            BotDetectionService.getInstance().markLoginCaptchaPassed(
-                    servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY));
-        }
-        return valid;
+        return super.verifyCaptcha(servletRequest, servletResponse);
     }
 
     /**

@@ -18,8 +18,13 @@
 
 package org.wso2.carbon.identity.captcha.botdetection;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
 /**
- * Details of a request that IS is about to answer with a protected page.
+ * Details of a request that IS is about to answer with a protected page, or of a captcha submit, as sent to the
+ * bot challenge service.
  */
 public class BotDetectionRequest {
 
@@ -30,6 +35,7 @@ public class BotDetectionRequest {
     private String sessionId;
     private String tenantDomain;
     private String application;
+    private String applicationId;
     private String clientIp;
     private String userAgent;
     private String correlationId;
@@ -37,6 +43,7 @@ public class BotDetectionRequest {
     private String username;
     private String captchaToken;
     private String reference;
+    private Map<String, List<String>> headers = Collections.emptyMap();
 
     /**
      * @return LOGIN, or the flow engine's flow type (REGISTRATION, PASSWORD_RECOVERY, ...).
@@ -78,7 +85,7 @@ public class BotDetectionRequest {
     }
 
     /**
-     * @return Application name for login, or the application ID for flows, when known.
+     * @return Application name, when known.
      */
     public String getApplication() {
 
@@ -88,6 +95,34 @@ public class BotDetectionRequest {
     public BotDetectionRequest setApplication(String application) {
 
         this.application = application;
+        return this;
+    }
+
+    /**
+     * @return Application resource ID, when known.
+     */
+    public String getApplicationId() {
+
+        return applicationId;
+    }
+
+    public BotDetectionRequest setApplicationId(String applicationId) {
+
+        this.applicationId = applicationId;
+        return this;
+    }
+
+    /**
+     * @return Request headers by lower-case name. Only the ones the organization allows are forwarded.
+     */
+    public Map<String, List<String>> getHeaders() {
+
+        return headers;
+    }
+
+    public BotDetectionRequest setHeaders(Map<String, List<String>> headers) {
+
+        this.headers = headers == null ? Collections.emptyMap() : headers;
         return this;
     }
 
@@ -153,7 +188,7 @@ public class BotDetectionRequest {
     }
 
     /**
-     * @return The captcha token the user submitted. Set only for {@link BotDetectionDecisionProvider#verify}.
+     * @return The captcha token the user submitted. Set only for a verification.
      */
     public String getCaptchaToken() {
 

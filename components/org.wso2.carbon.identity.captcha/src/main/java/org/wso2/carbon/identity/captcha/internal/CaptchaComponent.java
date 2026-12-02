@@ -29,7 +29,8 @@ import org.osgi.service.component.annotations.ReferencePolicy;
 import org.wso2.carbon.identity.application.authentication.framework.AuthenticationDataPublisher;
 import org.wso2.carbon.identity.application.authentication.framework.JsFunctionRegistry;
 import org.wso2.carbon.identity.application.mgt.ApplicationManagementService;
-import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecisionProvider;
+import org.wso2.carbon.identity.captcha.botdetection.BotChallengeServiceClient;
+import org.wso2.carbon.identity.captcha.botdetection.BotChallengeServiceConnector;
 import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.connector.CaptchaConnector;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.EmailOTPCaptchaConnector;
@@ -74,6 +75,13 @@ public class CaptchaComponent {
             ((SSOLoginReCaptchaConfig) connector).init(CaptchaDataHolder.getInstance().getIdentityGovernanceService());
             context.getBundleContext().registerService(IdentityConnectorConfig.class, connector, null);
             CaptchaDataHolder.getInstance().addCaptchaConnector((SSOLoginReCaptchaConfig) connector);
+            if (BotDetectionService.getInstance().isEnabled()) {
+                // Organizations configure their bot challenge service through this connector.
+                context.getBundleContext().registerService(IdentityConnectorConfig.class,
+                        new BotChallengeServiceConnector(), null);
+                log.info("Bot detection is enabled. Organizations configure it in the Bot Challenge Service " +
+                        "connector.");
+            }
             // Initialize and register PathBasedReCaptchaConnector.
             CaptchaConnector captchaConnector = new SelfSignUpReCaptchaConnector();
             captchaConnector.init(CaptchaDataHolder.getInstance().getIdentityGovernanceService());
@@ -132,6 +140,7 @@ public class CaptchaComponent {
     @Deactivate
     protected void deactivate(ComponentContext context) {
 
+        BotChallengeServiceClient.getInstance().close();
         if (log.isDebugEnabled()) {
             log.debug("Captcha Component is de-activated");
         }
@@ -253,26 +262,5 @@ public class CaptchaComponent {
     protected void unsetApplicationManagementService(ApplicationManagementService applicationManagementService) {
 
         CaptchaDataHolder.getInstance().setApplicationManagementService(null);
-    }
-
-    @Reference(
-            name = "BotDetectionDecisionProviders",
-            service = BotDetectionDecisionProvider.class,
-            cardinality = ReferenceCardinality.MULTIPLE,
-            policy = ReferencePolicy.DYNAMIC,
-            unbind = "unsetBotDetectionDecisionProvider")
-    protected void setBotDetectionDecisionProvider(BotDetectionDecisionProvider botDetectionProvider) {
-
-        CaptchaDataHolder.getInstance().addBotDetectionDecisionProvider(botDetectionProvider);
-        BotDetectionService.getInstance().resetProvider(botDetectionProvider.getName());
-        if (log.isDebugEnabled()) {
-            log.debug("Bot detection provider registered: " + botDetectionProvider.getName());
-        }
-    }
-
-    protected void unsetBotDetectionDecisionProvider(BotDetectionDecisionProvider botDetectionProvider) {
-
-        CaptchaDataHolder.getInstance().removeBotDetectionDecisionProvider(botDetectionProvider);
-        BotDetectionService.getInstance().resetProvider(botDetectionProvider.getName());
     }
 }

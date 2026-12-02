@@ -21,11 +21,12 @@ package org.wso2.carbon.identity.captcha.botdetection;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.Properties;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 /**
@@ -38,89 +39,82 @@ public class BotDetectionConfigTest {
 
         Properties properties = new Properties();
         properties.setProperty("bot.detection.enabled", "true");
-        properties.setProperty("bot.detection.provider", "http");
-        properties.setProperty("bot.detection.on_error", "block");
-        properties.setProperty("bot.detection.on_verify_error", "allow");
+        properties.setProperty("bot.detection.allowed_hosts", " Bot.Example.com, localhost ,,");
+        properties.setProperty("bot.detection.max_timeout_ms", "2500");
+        properties.setProperty("bot.detection.retry_count", "1");
         properties.setProperty("bot.detection.correlation_header", "X-Request-Id");
-        properties.setProperty("bot.detection.send_username", "true");
-        properties.setProperty("bot.detection.http.url", " http://localhost:8099/bot/assess ");
-        properties.setProperty("bot.detection.http.timeout_ms", "500");
-        properties.setProperty("bot.detection.other.url", "http://ignored");
-        properties.setProperty("recaptcha.enabled", "true");
 
         BotDetectionConfig config = BotDetectionConfig.fromProperties(properties);
 
         assertTrue(config.isEnabled());
-        assertEquals(config.getProviderName(), "http");
-        assertEquals(config.getOnError(), BotDetectionDecision.Action.BLOCK);
-        assertTrue(config.isAllowOnVerifyError());
+        assertEquals(config.getAllowedHosts(), new LinkedHashSet<>(Arrays.asList("bot.example.com", "localhost")));
+        assertEquals(config.getMaxTimeoutMs(), 2500);
+        assertEquals(config.getRetryCount(), 1);
         assertEquals(config.getCorrelationHeader(), "X-Request-Id");
-        assertTrue(config.isSendUsername());
-        assertEquals(config.getProviderProperties().size(), 2);
-        assertEquals(config.getProviderProperties().get("url"), "http://localhost:8099/bot/assess");
-        assertEquals(config.getProviderProperties().get("timeout_ms"), "500");
     }
 
     @Test
-    public void testDefaults() {
+    public void testDefaultsAndInvalidValues() {
 
         Properties properties = new Properties();
         properties.setProperty("bot.detection.enabled", "true");
-        properties.setProperty("bot.detection.provider", "http");
+        properties.setProperty("bot.detection.max_timeout_ms", "-5");
+        properties.setProperty("bot.detection.retry_count", "lots");
 
         BotDetectionConfig config = BotDetectionConfig.fromProperties(properties);
 
         assertTrue(config.isEnabled());
-        assertEquals(config.getOnError(), BotDetectionDecision.Action.CAPTCHA);
-        assertFalse(config.isAllowOnVerifyError());
+        assertTrue(config.getAllowedHosts().isEmpty());
+        assertEquals(config.getMaxTimeoutMs(), BotDetectionConfig.DEFAULT_MAX_TIMEOUT_MS);
+        assertEquals(config.getRetryCount(), 0);
         assertEquals(config.getCorrelationHeader(), "X-Correlation-ID");
-        assertFalse(config.isSendUsername());
-        assertTrue(config.getProviderProperties().isEmpty());
+    }
+
+    @Test
+    public void testRetryCountIsCapped() {
+
+        Properties properties = new Properties();
+        properties.setProperty("bot.detection.enabled", "true");
+        properties.setProperty("bot.detection.retry_count", "50");
+
+        assertEquals(BotDetectionConfig.fromProperties(properties).getRetryCount(), 3);
     }
 
     @DataProvider
-    public Object[][] disabledConfigurations() {
+    public Object[][] disabledValues() {
 
-        return new Object[][]{
-                {null, "http"},
-                {"false", "http"},
-                {"true", null},
-                {"true", " "},
-        };
+        return new Object[][]{{null}, {""}, {"false"}, {"yes"}};
     }
 
-    @Test(dataProvider = "disabledConfigurations")
-    public void testDisabled(String enabled, String provider) {
+    @Test(dataProvider = "disabledValues")
+    public void testDisabled(String enabled) {
 
         Properties properties = new Properties();
         if (enabled != null) {
             properties.setProperty("bot.detection.enabled", enabled);
         }
-        if (provider != null) {
-            properties.setProperty("bot.detection.provider", provider);
-        }
+        properties.setProperty("bot.detection.allowed_hosts", "bot.example.com");
 
         BotDetectionConfig config = BotDetectionConfig.fromProperties(properties);
 
         assertFalse(config.isEnabled());
-        assertNull(config.getProviderName());
+        assertTrue(config.getAllowedHosts().isEmpty());
     }
 
     @DataProvider
-    public Object[][] actionValues() {
+    public Object[][] actions() {
 
         return new Object[][]{
                 {"allow", BotDetectionDecision.Action.ALLOW},
-                {" ALLOW ", BotDetectionDecision.Action.ALLOW},
-                {"captcha", BotDetectionDecision.Action.CAPTCHA},
+                {" CAPTCHA ", BotDetectionDecision.Action.CAPTCHA},
                 {"Block", BotDetectionDecision.Action.BLOCK},
-                {"pending", BotDetectionDecision.Action.CAPTCHA},
+                {"unknown", BotDetectionDecision.Action.CAPTCHA},
                 {"", BotDetectionDecision.Action.CAPTCHA},
-                {null, BotDetectionDecision.Action.CAPTCHA},
+                {null, BotDetectionDecision.Action.CAPTCHA}
         };
     }
 
-    @Test(dataProvider = "actionValues")
+    @Test(dataProvider = "actions")
     public void testActionParsing(String value, BotDetectionDecision.Action expected) {
 
         assertEquals(BotDetectionDecision.Action.fromValue(value), expected);
@@ -129,6 +123,6 @@ public class BotDetectionConfigTest {
     @Test
     public void testNullActionDefaultsToCaptcha() {
 
-        assertEquals(new BotDetectionDecision(null, "ref").getAction(), BotDetectionDecision.Action.CAPTCHA);
+        assertEquals(new BotDetectionDecision(null, "r").getAction(), BotDetectionDecision.Action.CAPTCHA);
     }
 }
