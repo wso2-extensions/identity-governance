@@ -238,6 +238,7 @@
                             org.wso2.carbon.identity.flow.mgt.*;
                             version="${carbon.identity.framework.imp.pkg.version.range}",
                         </Import-Package>
+                        <DynamicImport-Package>org.graalvm.polyglot</DynamicImport-Package>
                     </instructions>
                 </configuration>
             </plugin>

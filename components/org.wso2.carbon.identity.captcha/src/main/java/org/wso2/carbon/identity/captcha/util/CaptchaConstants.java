@@ -71,6 +71,8 @@ public class CaptchaConstants {
     public static final String ENABLE_GENERIC_CAPTCHA_VALIDATION = "enable_captcha_validation";
     public static final String DISABLE_CAPTCHA_FOR_CONSOLE_LOGIN = "Captcha.DisableForConsole.Login";
     public static final String CONSOLE_APPLICATION_NAME = "Console";
+    /** Authentication context property an adaptive script sets to turn off the login captcha for that login. */
+    public static final String LOGIN_CAPTCHA_SKIPPED_PROPERTY = "captcha.loginCaptchaSkipped";
     public static final String ENABLE_CAPTCHA_VALIDATION_FOR_LOCAL_OTP_AUTHENTICATORS
             = "Captcha.EnableCaptchaForLocalOTPAuthenticators";
     public static final String RE_CAPTCHA = "reCaptcha";

@@ -148,6 +148,9 @@ public class BotDetectionService {
             return null;
         }
         AuthenticationContext context = FrameworkUtils.getAuthenticationContextFromCache(sessionDataKey);
+        if (CaptchaUtil.isLoginCaptchaSkipped(context)) {
+            return BotDetectionDecision.Action.ALLOW;
+        }
         if (context == null || !isLoginProtected(getTenant(context))) {
             return null;
         }

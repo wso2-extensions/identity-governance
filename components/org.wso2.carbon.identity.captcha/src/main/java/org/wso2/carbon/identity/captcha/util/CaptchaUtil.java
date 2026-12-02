@@ -44,6 +44,7 @@ import org.wso2.carbon.identity.application.authentication.framework.config.mode
 import org.wso2.carbon.identity.application.authentication.framework.config.model.SequenceConfig;
 import org.wso2.carbon.identity.application.authentication.framework.config.model.StepConfig;
 import org.wso2.carbon.identity.application.authentication.framework.context.AuthenticationContext;
+import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkUtils;
 import org.wso2.carbon.identity.application.common.model.Property;
 import org.wso2.carbon.identity.application.common.model.User;
 import org.wso2.carbon.identity.captcha.botdetection.BotDetectionConfig;
@@ -1056,6 +1057,9 @@ public class CaptchaUtil {
      */
     public static String getBotDetectionLoginAction(HttpServletRequest request, String sessionDataKey) {
 
+        if (isLoginCaptchaSkipped(sessionDataKey)) {
+            return BotDetectionDecision.Action.ALLOW.name();
+        }
         BotDetectionDecision.Action action =
                 BotDetectionService.getInstance().getLoginAction(request, sessionDataKey, null);
         return action == null ? null : action.name();
@@ -1067,5 +1071,27 @@ public class CaptchaUtil {
     public static String getBotDetectionAccessDeniedPage() {
 
         return BotDetectionService.getInstance().getAccessDeniedPage();
+    }
+
+    /**
+     * @param sessionDataKey sessionDataKey of a login session.
+     * @return True if the application's adaptive script turned off the login captcha for this login.
+     */
+    public static boolean isLoginCaptchaSkipped(String sessionDataKey) {
+
+        if (StringUtils.isBlank(sessionDataKey)) {
+            return false;
+        }
+        return isLoginCaptchaSkipped(FrameworkUtils.getAuthenticationContextFromCache(sessionDataKey));
+    }
+
+    /**
+     * @param context Authentication context of a login.
+     * @return True if the application's adaptive script turned off the login captcha for this login.
+     */
+    public static boolean isLoginCaptchaSkipped(AuthenticationContext context) {
+
+        return context != null &&
+                CaptchaConstants.TRUE.equals(context.getProperty(CaptchaConstants.LOGIN_CAPTCHA_SKIPPED_PROPERTY));
     }
 }
