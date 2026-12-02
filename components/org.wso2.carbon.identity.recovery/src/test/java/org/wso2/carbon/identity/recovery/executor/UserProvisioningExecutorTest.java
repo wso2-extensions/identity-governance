@@ -52,6 +52,9 @@ import org.wso2.carbon.identity.common.testng.WithCarbonHome;
 import org.wso2.carbon.identity.core.context.IdentityContext;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
+import org.wso2.carbon.identity.event.IdentityEventConstants;
+import org.wso2.carbon.identity.event.IdentityEventException;
+import org.wso2.carbon.identity.event.event.Event;
 import org.wso2.carbon.identity.event.services.IdentityEventService;
 import org.wso2.carbon.identity.flow.execution.engine.Constants;
 import org.wso2.carbon.identity.flow.execution.engine.exception.FlowEngineException;
@@ -1764,6 +1767,76 @@ public class UserProvisioningExecutorTest {
                             .toString()));
             mockedUtils.verify(Utils::unsetThreadLocalToSkipSendingSmsOtpVerificationOnUpdate);
         }
+    }
+
+    @Test
+    public void testExecuteProfileUpdatePublishesProfileUpdateEvent() throws Exception {
+
+        String lastNameClaim = WSO2_CLAIM_DIALECT + "lastname";
+        Map<String, String> updatedClaims = new HashMap<>();
+        updatedClaims.put(GIVEN_NAME_CLAIM, "John");
+        updatedClaims.put(lastNameClaim, "Doe");
+        FlowExecutionContext context = buildContextWithUpdatedClaims(PROFILE_UPDATE.getType(), updatedClaims);
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        setupPreUpdateProfileActionMocks(false);
+        IdentityEventService identityEventService = mock(IdentityEventService.class);
+        when(IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService())
+                .thenReturn(identityEventService);
+        when(userStoreManager.getUserClaimValues(anyString(), any(String[].class), isNull()))
+                .thenReturn(Collections.singletonMap(GIVEN_NAME_CLAIM, "Jane"), updatedClaims);
+
+        ExecutorResponse response = executor.execute(context);
+
+        assertEquals(response.getResult(), STATUS_COMPLETE);
+        ArgumentCaptor<Event> eventCaptor = ArgumentCaptor.forClass(Event.class);
+        verify(identityEventService).handleEvent(eventCaptor.capture());
+        Event event = eventCaptor.getValue();
+        assertEquals(event.getEventName(), IdentityEventConstants.Event.POST_USER_PROFILE_UPDATE);
+        assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.USER_ID), USER_ID);
+        assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.USER_CLAIMS_ADDED),
+                Collections.singletonMap(lastNameClaim, "Doe"));
+        assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.USER_CLAIMS_MODIFIED),
+                Collections.singletonMap(GIVEN_NAME_CLAIM, "John"));
+        assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.TENANT_DOMAIN),
+                TENANT_DOMAIN);
+    }
+
+    @Test
+    public void testExecuteProfileUpdateWithUnchangedClaimsSkipsProfileUpdateEvent() throws Exception {
+
+        FlowExecutionContext context = buildContextWithUpdatedClaim(PROFILE_UPDATE.getType(), GIVEN_NAME_CLAIM, "John");
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        setupPreUpdateProfileActionMocks(false);
+        IdentityEventService identityEventService = mock(IdentityEventService.class);
+        when(IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService())
+                .thenReturn(identityEventService);
+        when(userStoreManager.getUserClaimValues(anyString(), any(String[].class), isNull()))
+                .thenReturn(Collections.singletonMap(GIVEN_NAME_CLAIM, "John"));
+
+        ExecutorResponse response = executor.execute(context);
+
+        assertEquals(response.getResult(), STATUS_COMPLETE);
+        verify(identityEventService, never()).handleEvent(any(Event.class));
+    }
+
+    @Test
+    public void testExecuteProfileUpdateCompletesWhenProfileUpdateEventFails() throws Exception {
+
+        FlowExecutionContext context = buildContextWithUpdatedClaim(PROFILE_UPDATE.getType(), GIVEN_NAME_CLAIM, "John");
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        setupPreUpdateProfileActionMocks(false);
+        IdentityEventService identityEventService = mock(IdentityEventService.class);
+        when(IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService())
+                .thenReturn(identityEventService);
+        when(userStoreManager.getUserClaimValues(anyString(), any(String[].class), isNull()))
+                .thenReturn(Collections.singletonMap(GIVEN_NAME_CLAIM, "Jane"),
+                        Collections.singletonMap(GIVEN_NAME_CLAIM, "John"));
+        doThrow(new IdentityEventException("Event publishing failed")).when(identityEventService)
+                .handleEvent(any(Event.class));
+
+        ExecutorResponse response = executor.execute(context);
+
+        assertEquals(response.getResult(), STATUS_COMPLETE);
     }
 
     @DataProvider(name = "nonProfileUpdateFlowTypes")

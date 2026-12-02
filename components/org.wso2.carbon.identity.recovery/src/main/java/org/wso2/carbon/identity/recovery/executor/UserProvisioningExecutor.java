@@ -209,7 +209,7 @@ public class UserProvisioningExecutor implements Executor {
             }
             handlePreUpdateProfileAction(userClaims, user, context);
             handleUserPasswordUpdate(userCredentials, user, userStoreManager, context);
-            handleUserClaimUpdate(userClaims, user, userStoreManager, userStoreDomainName, context.getFlowType());
+            handleUserClaimUpdate(userClaims, user, userStoreManager, userStoreDomainName, context);
 
             ExecutorConsentUtils.processUserConsent(COMPONENT_ID, context, user, userStoreDomainName);
 
@@ -412,24 +412,89 @@ public class UserProvisioningExecutor implements Executor {
     }
 
     private void handleUserClaimUpdate(Map<String, String> userClaims, FlowUser user, UserStoreManager userStoreManager,
-                                       String userStoreDomainName, String flowType)
+                                       String userStoreDomainName, FlowExecutionContext context)
             throws FlowEngineException, UserStoreException {
 
         String domainQualifiedName = IdentityUtil.addDomainToName(user.getUsername(), userStoreDomainName);
         if (userClaims.isEmpty()) {
             return;
         }
-        boolean isProfileUpdate = PROFILE_UPDATE.getType().equalsIgnoreCase(flowType);
+        boolean isProfileUpdate = PROFILE_UPDATE.getType().equalsIgnoreCase(context.getFlowType());
+        String[] claimUris = userClaims.keySet().toArray(new String[0]);
         try {
+            Map<String, String> existingClaims = null;
             if (isProfileUpdate) {
                 skipVerificationOnUpdate(userClaims);
+                existingClaims = userStoreManager.getUserClaimValues(domainQualifiedName, claimUris, null);
             }
             userStoreManager.setUserClaimValues(domainQualifiedName, userClaims, null);
+            if (isProfileUpdate) {
+                publishUserProfileUpdateEvent(user, userStoreManager, domainQualifiedName, userStoreDomainName,
+                        claimUris, existingClaims, context);
+            }
         } finally {
             if (isProfileUpdate) {
                 Utils.unsetThreadLocalToSkipSendingEmailVerificationOnUpdate();
                 Utils.unsetThreadLocalToSkipSendingSmsOtpVerificationOnUpdate();
             }
+        }
+    }
+
+    private void publishUserProfileUpdateEvent(FlowUser user, UserStoreManager userStoreManager,
+                                               String domainQualifiedName, String userStoreDomainName,
+                                               String[] claimUris, Map<String, String> existingClaims,
+                                               FlowExecutionContext context) {
+
+        Map<String, String> userClaimsAdded = new HashMap<>();
+        Map<String, String> userClaimsModified = new HashMap<>();
+        try {
+            Map<String, String> updatedClaims =
+                    userStoreManager.getUserClaimValues(domainQualifiedName, claimUris, null);
+            for (Map.Entry<String, String> entry : updatedClaims.entrySet()) {
+                String existingValue = existingClaims.get(entry.getKey());
+                if (StringUtils.isBlank(existingValue)) {
+                    if (StringUtils.isNotBlank(entry.getValue())) {
+                        userClaimsAdded.put(entry.getKey(), entry.getValue());
+                    }
+                } else if (!existingValue.equals(entry.getValue())) {
+                    userClaimsModified.put(entry.getKey(), entry.getValue());
+                }
+            }
+        } catch (UserStoreException e) {
+            LOG.error("Error while retrieving the updated claims of the user: " + user.getUserId() + " in the flow: "
+                    + context.getContextIdentifier(), e);
+            return;
+        }
+        if (userClaimsAdded.isEmpty() && userClaimsModified.isEmpty()) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("No claims changed for user: " + user.getUserId() + " in the flow: "
+                        + context.getContextIdentifier() + ". Hence not publishing the profile update event.");
+            }
+            return;
+        }
+
+        HashMap<String, Object> properties = new HashMap<>();
+        properties.put(IdentityEventConstants.EventProperty.USER_ID, user.getUserId());
+        properties.put(IdentityEventConstants.EventProperty.USER_NAME,
+                UserCoreUtil.removeDomainFromName(user.getUsername()));
+        properties.put(IdentityEventConstants.EventProperty.USER_CLAIMS_ADDED, userClaimsAdded);
+        properties.put(IdentityEventConstants.EventProperty.USER_CLAIMS_MODIFIED, userClaimsModified);
+        properties.put(IdentityEventConstants.EventProperty.USER_CLAIMS_DELETED, new HashMap<String, String>());
+        properties.put(IdentityEventConstants.EventProperty.TENANT_DOMAIN, context.getTenantDomain());
+        properties.put(IdentityEventConstants.EventProperty.TENANT_ID,
+                IdentityTenantUtil.getTenantId(context.getTenantDomain()));
+        properties.put(IdentityEventConstants.EventProperty.USER_STORE_DOMAIN, userStoreDomainName);
+
+        Event identityMgtEvent = new Event(IdentityEventConstants.Event.POST_USER_PROFILE_UPDATE, properties);
+        try {
+            IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService().handleEvent(identityMgtEvent);
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Published POST_USER_PROFILE_UPDATE event for user: " + user.getUserId() + " in the flow: "
+                        + context.getContextIdentifier());
+            }
+        } catch (IdentityEventException e) {
+            LOG.error("Error occurred publishing event POST_USER_PROFILE_UPDATE for user: " + user.getUserId()
+                    + " in the flow: " + context.getContextIdentifier(), e);
         }
     }
 
