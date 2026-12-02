@@ -29,7 +29,7 @@ import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ContentType;
-import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.util.Timeout;
 import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecision;
@@ -38,8 +38,14 @@ import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecisionProvide
 import org.wso2.carbon.identity.captcha.botdetection.BotDetectionRequest;
 import org.wso2.carbon.utils.httpclient5.HTTPClientUtils;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -80,6 +86,9 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
     private static final Log log = LogFactory.getLog(HttpBotDetectionDecisionProvider.class);
     private static final String DEFAULT_API_KEY_HEADER = "X-API-Key";
     private static final int DEFAULT_TIMEOUT_MS = 1000;
+    /** Largest response body read from the decision service. Anything larger is treated as a failed call. */
+    static final int MAX_RESPONSE_BYTES = 64 * 1024;
+    private static final List<String> LOCAL_HOSTS = Arrays.asList("localhost", "127.0.0.1", "[::1]", "::1");
 
     private volatile String url;
     private volatile String verifyUrl;
@@ -116,6 +125,12 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
                 .setDefaultRequestConfig(requestConfig)
                 .build();
 
+        for (String[] setting : new String[][]{{URL, url}, {VERIFY_URL, verifyUrl}, {VALIDATE_URL, validateUrl}}) {
+            if (setting[1] != null && !isAllowedUrl(setting[1])) {
+                log.error("[bot_detection.http] " + setting[0] + " must use HTTPS (plain HTTP is allowed only for " +
+                        "localhost): " + setting[1] + ". Calls to it will fail and the failure policy applies.");
+            }
+        }
         if (url == null) {
             log.warn("HTTP bot detection decision provider has no [bot_detection.http] url configured. Every " +
                     "request will get the bot detection failure policy.");
@@ -170,6 +185,9 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
     private BotDetectionDecision post(String endpoint, JsonObject json, BodyParser parser, String callName)
             throws BotDetectionException {
 
+        if (!isAllowedUrl(endpoint)) {
+            throw new BotDetectionException("Decision service " + callName + " URL must use HTTPS: " + endpoint);
+        }
         HttpPost httpPost = new HttpPost(endpoint);
         if (apiKey != null) {
             httpPost.setHeader(apiKeyHeader, apiKey);
@@ -178,8 +196,7 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
 
         try {
             return httpClient.execute(httpPost, response -> {
-                String body = response.getEntity() == null ? null :
-                        EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+                String body = readBounded(response.getEntity(), MAX_RESPONSE_BYTES);
                 if (response.getCode() < 200 || response.getCode() >= 300) {
                     throw new IOException("Decision service " + callName + " endpoint returned HTTP " + response.getCode());
                 }
@@ -187,6 +204,64 @@ public class HttpBotDetectionDecisionProvider implements BotDetectionDecisionPro
             });
         } catch (IOException e) {
             throw new BotDetectionException("Decision service " + callName + " call failed: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * HTTPS URLs are allowed; plain HTTP only to a loopback host, for local testing.
+     *
+     * @param value URL.
+     * @return True if IS may call it.
+     */
+    static boolean isAllowedUrl(String value) {
+
+        if (StringUtils.isBlank(value)) {
+            return false;
+        }
+        try {
+            URI uri = new URI(value.trim());
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+            if ("https".equals(scheme)) {
+                return uri.getHost() != null;
+            }
+            return "http".equals(scheme) && uri.getHost() != null && LOCAL_HOSTS.contains(uri.getHost().toLowerCase());
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Read a response body as UTF-8, refusing anything larger than {@code maxBytes}.
+     *
+     * @param entity   Response entity, may be null.
+     * @param maxBytes Largest body accepted.
+     * @return Body, or null when there is none.
+     * @throws IOException If the body is larger than allowed or can't be read.
+     */
+    static String readBounded(HttpEntity entity, int maxBytes) throws IOException {
+
+        if (entity == null) {
+            return null;
+        }
+        if (entity.getContentLength() > maxBytes) {
+            throw new IOException("Decision service response is larger than " + maxBytes + " bytes");
+        }
+        try (InputStream in = entity.getContent()) {
+            if (in == null) {
+                return null;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int total = 0;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                total += read;
+                if (total > maxBytes) {
+                    throw new IOException("Decision service response is larger than " + maxBytes + " bytes");
+                }
+                out.write(buffer, 0, read);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 

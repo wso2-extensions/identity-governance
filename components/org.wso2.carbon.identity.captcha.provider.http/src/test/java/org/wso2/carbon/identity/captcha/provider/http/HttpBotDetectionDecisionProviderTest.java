@@ -25,9 +25,18 @@ import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecision;
 import org.wso2.carbon.identity.captcha.botdetection.BotDetectionException;
 import org.wso2.carbon.identity.captcha.botdetection.BotDetectionRequest;
 
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
+import org.apache.hc.core5.http.io.entity.InputStreamEntity;
+
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 /**
@@ -170,6 +179,65 @@ public class HttpBotDetectionDecisionProviderTest {
     public void testValidateWithoutValidateUrlLeavesItToIs() throws BotDetectionException {
 
         assertEquals(new HttpBotDetectionDecisionProvider().validateToken(new BotDetectionRequest()), null);
+    }
+
+    @DataProvider
+    public Object[][] urls() {
+
+        return new Object[][]{
+                {"https://decision.example.com/bot/assess", true},
+                {"HTTPS://decision.example.com:8443/x", true},
+                {"http://localhost:8099/bot/assess", true},
+                {"http://127.0.0.1:8099/bot/assess", true},
+                {"http://[::1]:8099/bot/assess", true},
+                {"http://decision.example.com/bot/assess", false},
+                {"http://10.0.0.5/bot/assess", false},
+                {"ftp://decision.example.com/x", false},
+                {"https:///no-host", false},
+                {"not a url", false},
+                {"", false},
+                {null, false},
+        };
+    }
+
+    @Test(dataProvider = "urls")
+    public void testIsAllowedUrl(String url, boolean allowed) {
+
+        assertEquals(HttpBotDetectionDecisionProvider.isAllowedUrl(url), allowed);
+    }
+
+    @Test
+    public void testReadBoundedWithinLimit() throws IOException {
+
+        assertEquals(HttpBotDetectionDecisionProvider.readBounded(
+                new ByteArrayEntity("{\"action\":\"allow\"}".getBytes(StandardCharsets.UTF_8),
+                        ContentType.APPLICATION_JSON), 1024), "{\"action\":\"allow\"}");
+        assertNull(HttpBotDetectionDecisionProvider.readBounded(null, 1024));
+    }
+
+    @Test(expectedExceptions = IOException.class)
+    public void testReadBoundedRejectsDeclaredLength() throws IOException {
+
+        byte[] big = new byte[2048];
+        HttpBotDetectionDecisionProvider.readBounded(new ByteArrayEntity(big, ContentType.APPLICATION_JSON), 1024);
+    }
+
+    @Test(expectedExceptions = IOException.class)
+    public void testReadBoundedRejectsUnknownLengthStream() throws IOException {
+
+        byte[] big = new byte[5000];
+        Arrays.fill(big, (byte) 'a');
+        // Length unknown (-1), so the limit has to be enforced while reading.
+        HttpBotDetectionDecisionProvider.readBounded(
+                new InputStreamEntity(new ByteArrayInputStream(big), -1, ContentType.APPLICATION_JSON), 1024);
+    }
+
+    @Test
+    public void testDefaultLimitIs64Kb() {
+
+        assertEquals(HttpBotDetectionDecisionProvider.MAX_RESPONSE_BYTES, 65536);
+        assertFalse(HttpBotDetectionDecisionProvider.isAllowedUrl("http://example.com"));
+        assertTrue(HttpBotDetectionDecisionProvider.isAllowedUrl("https://example.com"));
     }
 
     @Test(expectedExceptions = BotDetectionException.class)
