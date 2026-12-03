@@ -283,11 +283,11 @@ public class CaptchaUtil {
 
     public static boolean isValidCaptcha(String reCaptchaResponse) throws CaptchaException {
 
-        // With a bot detection provider that validates tokens, the decision service checks the token, not IS.
+        // When the organization's bot challenge service is on, it checks the token instead of Google.
         Boolean validated = BotDetectionService.getInstance().validateToken(reCaptchaResponse);
         if (validated != null) {
             if (!validated) {
-                throw new CaptchaClientException("The captcha token was rejected by the bot detection service.");
+                throw new CaptchaClientException("The captcha token was rejected by the bot challenge service.");
             }
             return true;
         }
@@ -1054,7 +1054,7 @@ public class CaptchaUtil {
     public static String getBotDetectionLoginAction(HttpServletRequest request, String sessionDataKey) {
 
         BotDetectionDecision.Action action =
-                BotDetectionService.getInstance().getLoginAction(request, sessionDataKey, null);
+                BotDetectionService.getInstance().getLoginAction(request, sessionDataKey);
         return action == null ? null : action.name();
     }
 

@@ -50,14 +50,12 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
     public static final String AUTH_SECRET = "__secret__botChallenge.endpoint.authSecret";
     public static final String ALLOWED_HEADERS = "botChallenge.endpoint.allowedHeaders";
     public static final String TIMEOUT_MS = "botChallenge.timeoutMs";
-    public static final String SEND_USERNAME = "botChallenge.sendUsername";
     public static final String ALLOW_ON_ERROR = "botChallenge.allowOnError";
-    public static final String ALLOW_ON_VERIFY_ERROR = "botChallenge.allowOnVerifyError";
 
     static final String DEFAULT_TIMEOUT_MS = "1000";
 
     private static final String[] PROPERTY_NAMES = {ENABLE, ENDPOINT_URI, AUTH_TYPE, AUTH_USERNAME, AUTH_SECRET,
-            ALLOWED_HEADERS, TIMEOUT_MS, SEND_USERNAME, ALLOW_ON_ERROR, ALLOW_ON_VERIFY_ERROR};
+            ALLOWED_HEADERS, TIMEOUT_MS, ALLOW_ON_ERROR};
 
     @Override
     public String getName() {
@@ -100,9 +98,7 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         names.put(AUTH_SECRET, "Password, token or API key");
         names.put(ALLOWED_HEADERS, "Forwarded request headers");
         names.put(TIMEOUT_MS, "Timeout (ms)");
-        names.put(SEND_USERNAME, "Send the username");
         names.put(ALLOW_ON_ERROR, "Allow when a decision fails");
-        names.put(ALLOW_ON_VERIFY_ERROR, "Allow when a token check fails");
         return names;
     }
 
@@ -119,11 +115,8 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         descriptions.put(AUTH_SECRET, "The password for BASIC, the token for BEARER, or the key for API_KEY.");
         descriptions.put(ALLOWED_HEADERS, "Comma-separated request headers to forward, such as x-correlation-id.");
         descriptions.put(TIMEOUT_MS, "Timeout for each call, capped by the server's [bot_detection] max_timeout_ms.");
-        descriptions.put(SEND_USERNAME, "Include the username when it is already known.");
         descriptions.put(ALLOW_ON_ERROR, "When a decision can't be obtained, let the user through instead of " +
-                "showing the captcha.");
-        descriptions.put(ALLOW_ON_VERIFY_ERROR, "When a token can't be checked, accept the submit instead of " +
-                "rejecting it.");
+                "showing the captcha. A token that can't be checked is always rejected.");
         return descriptions;
     }
 
@@ -180,9 +173,7 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         meta.put(AUTH_SECRET, secret);
         meta.put(ALLOWED_HEADERS, typed(string));
         meta.put(TIMEOUT_MS, typed(IdentityMgtConstants.DataTypes.INTEGER.getValue()));
-        meta.put(SEND_USERNAME, typed(bool));
         meta.put(ALLOW_ON_ERROR, typed(bool));
-        meta.put(ALLOW_ON_VERIFY_ERROR, typed(bool));
         return meta;
     }
 
@@ -196,9 +187,7 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         defaults.put(AUTH_SECRET, NONE);
         defaults.put(ALLOWED_HEADERS, NONE);
         defaults.put(TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
-        defaults.put(SEND_USERNAME, "false");
         defaults.put(ALLOW_ON_ERROR, "false");
-        defaults.put(ALLOW_ON_VERIFY_ERROR, "false");
         return defaults;
     }
 

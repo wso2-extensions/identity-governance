@@ -37,7 +37,6 @@ import java.util.stream.Collectors;
  * bot.detection.enabled=true                      registers the Bot Challenge Service connector
  * bot.detection.allowed_hosts=bot.example.com     hosts an organization's endpoint may use (comma-separated)
  * bot.detection.max_timeout_ms=3000               cap on an organization's timeout
- * bot.detection.retry_count=0                     retries after a connection failure or an HTTP 5xx
  * bot.detection.correlation_header=X-Correlation-ID
  * </pre>
  * Each organization configures its endpoint in the Bot Challenge Service connector.
@@ -50,26 +49,22 @@ public class BotDetectionConfig {
     static final String ENABLED = PREFIX + "enabled";
     static final String ALLOWED_HOSTS = PREFIX + "allowed_hosts";
     static final String MAX_TIMEOUT_MS = PREFIX + "max_timeout_ms";
-    static final String RETRY_COUNT = PREFIX + "retry_count";
     static final String CORRELATION_HEADER = PREFIX + "correlation_header";
 
     static final int DEFAULT_MAX_TIMEOUT_MS = 3000;
-    private static final int MAX_RETRY_COUNT = 3;
     private static final String DEFAULT_CORRELATION_HEADER = "X-Correlation-ID";
 
     private final boolean enabled;
     private final Set<String> allowedHosts;
     private final int maxTimeoutMs;
-    private final int retryCount;
     private final String correlationHeader;
 
-    private BotDetectionConfig(boolean enabled, Set<String> allowedHosts, int maxTimeoutMs, int retryCount,
+    private BotDetectionConfig(boolean enabled, Set<String> allowedHosts, int maxTimeoutMs,
                                String correlationHeader) {
 
         this.enabled = enabled;
         this.allowedHosts = allowedHosts;
         this.maxTimeoutMs = maxTimeoutMs;
-        this.retryCount = retryCount;
         this.correlationHeader = correlationHeader;
     }
 
@@ -80,7 +75,7 @@ public class BotDetectionConfig {
      */
     public static BotDetectionConfig disabled() {
 
-        return new BotDetectionConfig(false, Collections.emptySet(), DEFAULT_MAX_TIMEOUT_MS, 0,
+        return new BotDetectionConfig(false, Collections.emptySet(), DEFAULT_MAX_TIMEOUT_MS,
                 DEFAULT_CORRELATION_HEADER);
     }
 
@@ -102,10 +97,9 @@ public class BotDetectionConfig {
         }
         int maxTimeoutMs = parsePositive(properties.getProperty(MAX_TIMEOUT_MS), DEFAULT_MAX_TIMEOUT_MS,
                 "max_timeout_ms");
-        int retryCount = Math.min(MAX_RETRY_COUNT, parseNonNegative(properties.getProperty(RETRY_COUNT)));
         String correlationHeader = StringUtils.defaultIfBlank(
                 StringUtils.trim(properties.getProperty(CORRELATION_HEADER)), DEFAULT_CORRELATION_HEADER);
-        return new BotDetectionConfig(true, Collections.unmodifiableSet(allowedHosts), maxTimeoutMs, retryCount,
+        return new BotDetectionConfig(true, Collections.unmodifiableSet(allowedHosts), maxTimeoutMs,
                 correlationHeader);
     }
 
@@ -129,11 +123,6 @@ public class BotDetectionConfig {
     public int getMaxTimeoutMs() {
 
         return maxTimeoutMs;
-    }
-
-    public int getRetryCount() {
-
-        return retryCount;
     }
 
     public String getCorrelationHeader() {
@@ -168,18 +157,5 @@ public class BotDetectionConfig {
         }
         log.warn("Invalid [bot_detection] " + name + " '" + value + "'. Using " + defaultValue + ".");
         return defaultValue;
-    }
-
-    private static int parseNonNegative(String value) {
-
-        if (StringUtils.isBlank(value)) {
-            return 0;
-        }
-        try {
-            return Math.max(0, Integer.parseInt(value.trim()));
-        } catch (NumberFormatException e) {
-            log.warn("Invalid [bot_detection] retry_count '" + value + "'. Using 0.");
-            return 0;
-        }
     }
 }

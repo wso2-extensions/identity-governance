@@ -66,13 +66,10 @@ public class BotChallengeServiceSettings {
     private final String authSecret;
     private final Set<String> allowedHeaders;
     private final int timeoutMs;
-    private final boolean sendUsername;
     private final boolean allowOnError;
-    private final boolean allowOnVerifyError;
 
     private BotChallengeServiceSettings(URI endpoint, AuthType authType, String authUsername, String authSecret,
-                                        Set<String> allowedHeaders, int timeoutMs, boolean sendUsername,
-                                        boolean allowOnError, boolean allowOnVerifyError) {
+                                        Set<String> allowedHeaders, int timeoutMs, boolean allowOnError) {
 
         this.endpoint = endpoint;
         this.authType = authType;
@@ -80,9 +77,7 @@ public class BotChallengeServiceSettings {
         this.authSecret = authSecret;
         this.allowedHeaders = allowedHeaders;
         this.timeoutMs = timeoutMs;
-        this.sendUsername = sendUsername;
         this.allowOnError = allowOnError;
-        this.allowOnVerifyError = allowOnVerifyError;
     }
 
     /**
@@ -121,9 +116,7 @@ public class BotChallengeServiceSettings {
                 serverConfig.getMaxTimeoutMs());
         return new BotChallengeServiceSettings(endpoint, authType, authUsername, authSecret,
                 parseHeaders(get(values, BotChallengeServiceConnector.ALLOWED_HEADERS)), timeoutMs,
-                Boolean.parseBoolean(get(values, BotChallengeServiceConnector.SEND_USERNAME)),
-                Boolean.parseBoolean(get(values, BotChallengeServiceConnector.ALLOW_ON_ERROR)),
-                Boolean.parseBoolean(get(values, BotChallengeServiceConnector.ALLOW_ON_VERIFY_ERROR)));
+                Boolean.parseBoolean(get(values, BotChallengeServiceConnector.ALLOW_ON_ERROR)));
     }
 
     /**
@@ -226,25 +219,13 @@ public class BotChallengeServiceSettings {
         return timeoutMs;
     }
 
-    public boolean isSendUsername() {
-
-        return sendUsername;
-    }
-
     /**
-     * @return True if a failed decision lets the user through; false (default) shows the captcha.
+     * @return True if a failed decision lets the user through; false (default) shows the captcha. A failed token
+     * check always rejects the submit.
      */
     public boolean isAllowOnError() {
 
         return allowOnError;
-    }
-
-    /**
-     * @return True if a failed token check accepts the submit; false (default) rejects it.
-     */
-    public boolean isAllowOnVerifyError() {
-
-        return allowOnVerifyError;
     }
 
     @Override

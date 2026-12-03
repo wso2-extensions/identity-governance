@@ -79,9 +79,7 @@ public class BotChallengeServiceSettingsTest {
         values.put(BotChallengeServiceConnector.AUTH_SECRET, "s3cret");
         values.put(BotChallengeServiceConnector.ALLOWED_HEADERS, "X-Correlation-ID, x-edge-score");
         values.put(BotChallengeServiceConnector.TIMEOUT_MS, "800");
-        values.put(BotChallengeServiceConnector.SEND_USERNAME, "true");
         values.put(BotChallengeServiceConnector.ALLOW_ON_ERROR, "true");
-        values.put(BotChallengeServiceConnector.ALLOW_ON_VERIFY_ERROR, "true");
 
         BotChallengeServiceSettings settings = BotChallengeServiceSettings.resolve(values,
                 server("bot.example.com", null));
@@ -93,9 +91,7 @@ public class BotChallengeServiceSettingsTest {
         assertEquals(settings.getAllowedHeaders(),
                 new LinkedHashSet<>(Arrays.asList("x-correlation-id", "x-edge-score")));
         assertEquals(settings.getTimeoutMs(), 800);
-        assertTrue(settings.isSendUsername());
         assertTrue(settings.isAllowOnError());
-        assertTrue(settings.isAllowOnVerifyError());
     }
 
     @Test
@@ -109,9 +105,7 @@ public class BotChallengeServiceSettingsTest {
         assertNull(settings.getAuthSecret());
         assertTrue(settings.getAllowedHeaders().isEmpty());
         assertEquals(settings.getTimeoutMs(), 1000);
-        assertFalse(settings.isSendUsername());
         assertFalse(settings.isAllowOnError());
-        assertFalse(settings.isAllowOnVerifyError());
     }
 
     @Test

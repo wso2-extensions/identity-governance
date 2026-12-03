@@ -181,13 +181,6 @@ public class CaptchaFilter implements Filter {
             CaptchaPostValidationResponse postValidationResponse = selectedCaptchaConnector
                     .postValidate(servletRequest, responseWrapper);
 
-            // The connector replaced the redirect, for example to add or remove reCaptcha=true.
-            if (postValidationResponse != null && StringUtils.isNotBlank(postValidationResponse.getRedirectUrl())
-                    && responseWrapper.isRedirect()) {
-                httpResponse.sendRedirect(postValidationResponse.getRedirectUrl());
-                return;
-            }
-
             // Check whether this attempt is failed
             if (postValidationResponse == null || postValidationResponse.isSuccessfulAttempt()) {
                 if (responseWrapper.isRedirect()) {

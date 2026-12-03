@@ -83,7 +83,7 @@ public class CaptchaApiServiceImpl extends CaptchaApiService {
 
         ReCaptchaVerificationResponseDTO reCaptchaVerificationResponseDTO = new ReCaptchaVerificationResponseDTO();
 
-        // With a bot detection provider that validates tokens, the decision service checks the token, not IS.
+        // When the organization's bot challenge service is on, it checks the token instead of Google.
         Boolean validated = BotDetectionService.getInstance().validateToken(reCaptchaResponse.getToken());
         if (validated != null) {
             reCaptchaVerificationResponseDTO.setSuccess(validated);

@@ -146,7 +146,7 @@ public class BotDetectionService {
         }
         try {
             BotDetectionDecision decision = BotChallengeServiceClient.getInstance()
-                    .decide(settings, request, getConfig().getRetryCount());
+                    .decide(settings, request);
             if (log.isDebugEnabled()) {
                 log.debug("Bot challenge decision " + decision + " for " + request);
             }
@@ -170,12 +170,10 @@ public class BotDetectionService {
      *
      * @param request        Current HTTP request.
      * @param sessionDataKey sessionDataKey of the login session.
-     * @param username       Username, if known.
      * @return The action, or null when nothing here applies and callers keep today's rule: the session is
      * unknown, the organization doesn't protect login, or its bot challenge service isn't on.
      */
-    public BotDetectionDecision.Action getLoginAction(HttpServletRequest request, String sessionDataKey,
-                                                      String username) {
+    public BotDetectionDecision.Action getLoginAction(HttpServletRequest request, String sessionDataKey) {
 
         if (StringUtils.isBlank(sessionDataKey)) {
             return null;
@@ -197,7 +195,7 @@ public class BotDetectionService {
         }
 
         BotDetectionDecision decision = getDecision(buildRequest(request, BotDetectionRequest.FLOW_TYPE_LOGIN,
-                sessionDataKey, getTenant(context), context.getServiceProviderName(), username)
+                sessionDataKey, getTenant(context), context.getServiceProviderName())
                 .setApplicationId(context.getServiceProviderResourceId()));
         if (decision == null) {
             return null;
@@ -217,9 +215,8 @@ public class BotDetectionService {
      * Have the organization's bot challenge service verify a captcha token.
      *
      * @param request Request details, with the tenant and token set, and the decision's reference if there was one.
-     * @return TRUE if the service accepted the token, FALSE if it rejected it (or failed, unless the organization
-     * allows submits on verification failures), or null when the service isn't on for the organization, in which
-     * case IS checks the token with Google as before.
+     * @return TRUE if the service accepted the token, FALSE if it rejected it or couldn't check it, or null when the
+     * service isn't on for the organization, in which case IS checks the token with Google as before.
      */
     public Boolean verify(BotDetectionRequest request) {
 
@@ -235,19 +232,19 @@ public class BotDetectionService {
         }
         try {
             boolean valid = BotChallengeServiceClient.getInstance()
-                    .verify(settings, request, getConfig().getRetryCount());
+                    .verify(settings, request);
             if (log.isDebugEnabled()) {
                 log.debug("Captcha token " + (valid ? "accepted" : "rejected") + " by the bot challenge service for " +
                         request);
             }
             return valid;
         } catch (BotDetectionException | RuntimeException e) {
-            log.warn("Bot challenge service verification failed: " + e.getMessage() + ". " +
-                    (settings.isAllowOnVerifyError() ? "Accepting" : "Rejecting") + " the submit for " + request);
+            log.warn("Bot challenge service verification failed: " + e.getMessage() + ". Rejecting the submit for " +
+                    request);
             if (log.isDebugEnabled()) {
                 log.debug("Bot challenge service verification failure.", e);
             }
-            return settings.isAllowOnVerifyError();
+            return Boolean.FALSE;
         }
     }
 
@@ -272,12 +269,10 @@ public class BotDetectionService {
      *
      * @param request        Submit request.
      * @param sessionDataKey sessionDataKey of the login session.
-     * @param username       Username, if known.
      * @param token          The g-recaptcha-response value.
      * @return As {@link #verify(BotDetectionRequest)}.
      */
-    public Boolean verifyLoginCaptcha(HttpServletRequest request, String sessionDataKey, String username,
-                                      String token) {
+    public Boolean verifyLoginCaptcha(HttpServletRequest request, String sessionDataKey, String token) {
 
         if (!isEnabled()) {
             return null;
@@ -287,7 +282,7 @@ public class BotDetectionService {
         String tenant = context == null ? IdentityTenantUtil.getTenantDomainFromContext() : getTenant(context);
         Object reference = context == null ? null : context.getProperty(REFERENCE_PROPERTY);
         BotDetectionRequest botDetectionRequest = buildRequest(request, BotDetectionRequest.FLOW_TYPE_LOGIN,
-                sessionDataKey, tenant, context == null ? null : context.getServiceProviderName(), username)
+                sessionDataKey, tenant, context == null ? null : context.getServiceProviderName())
                 .setApplicationId(context == null ? null : context.getServiceProviderResourceId())
                 .setCaptchaToken(token)
                 .setReference(reference == null ? null : reference.toString());
@@ -344,11 +339,10 @@ public class BotDetectionService {
      * @param sessionId    sessionDataKey.
      * @param tenantDomain Tenant domain.
      * @param application  Application name, if known.
-     * @param username     Username, if known. Sent only when the organization allows it.
      * @return Bot detection request.
      */
     public BotDetectionRequest buildRequest(HttpServletRequest httpRequest, String flowType, String sessionId,
-                                            String tenantDomain, String application, String username) {
+                                            String tenantDomain, String application) {
 
         return new BotDetectionRequest()
                 .setFlowType(flowType)
@@ -359,7 +353,6 @@ public class BotDetectionService {
                 .setUserAgent(httpRequest.getHeader(USER_AGENT_HEADER))
                 .setCorrelationId(httpRequest.getHeader(getConfig().getCorrelationHeader()))
                 .setRequestPath(httpRequest.getRequestURI())
-                .setUsername(StringUtils.trimToNull(username))
                 .setHeaders(getHeaders(httpRequest));
     }
 

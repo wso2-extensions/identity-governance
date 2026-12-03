@@ -32,14 +32,14 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.HttpHeaders;
+import org.apache.hc.core5.http.ParseException;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.util.Timeout;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.utils.httpclient5.HTTPClientUtils;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
@@ -54,7 +54,7 @@ import java.util.function.Supplier;
  * <pre>
  * POST {endpoint}
  * {"requestId": "...", "eventType": "CHALLENGE_DECISION" | "CHALLENGE_VERIFICATION",
- *  "event": {"tenant": {...}, "application": {...}, "user": {...}, "flow": {"type": "LOGIN", "id": "..."},
+ *  "event": {"tenant": {...}, "application": {...}, "flow": {"type": "LOGIN", "id": "..."},
  *            "request": {"clientIp": "...", "userAgent": "...", "path": "...", "additionalHeaders": [...]},
  *            "captcha": {"token": "...", "reference": "..."}}}       (captcha only on verification)
  *
@@ -102,54 +102,32 @@ public class BotChallengeServiceClient {
     /**
      * Ask for a decision before a protected page.
      *
-     * @param settings   The organization's settings.
-     * @param request    Request details.
-     * @param retryCount Retries after a connection failure or an HTTP 5xx.
+     * @param settings The organization's settings.
+     * @param request  Request details.
      * @return ALLOW or CAPTCHA with the service's reference, or BLOCK when the service answered FAILED.
      * @throws BotDetectionException If no usable answer was received, including an ERROR answer.
      */
-    public BotDetectionDecision decide(BotChallengeServiceSettings settings, BotDetectionRequest request,
-                                       int retryCount) throws BotDetectionException {
+    public BotDetectionDecision decide(BotChallengeServiceSettings settings, BotDetectionRequest request)
+            throws BotDetectionException {
 
-        JsonObject response = call(settings, toJson(EVENT_DECISION, request, settings), retryCount);
-        return parseDecision(response);
+        return parseDecision(post(settings, toJson(EVENT_DECISION, request, settings)));
     }
 
     /**
      * Ask the service to verify a captcha token.
      *
-     * @param settings   The organization's settings.
-     * @param request    Request details, with the token and, when there was a decision, its reference.
-     * @param retryCount Retries after a connection failure or an HTTP 5xx.
+     * @param settings The organization's settings.
+     * @param request  Request details, with the token and, when there was a decision, its reference.
      * @return True if the service accepted the token, false if it answered FAILED.
      * @throws BotDetectionException If no usable answer was received, including an ERROR answer.
      */
-    public boolean verify(BotChallengeServiceSettings settings, BotDetectionRequest request, int retryCount)
+    public boolean verify(BotChallengeServiceSettings settings, BotDetectionRequest request)
             throws BotDetectionException {
 
-        JsonObject response = call(settings, toJson(EVENT_VERIFICATION, request, settings), retryCount);
-        return parseVerification(response);
+        return parseVerification(post(settings, toJson(EVENT_VERIFICATION, request, settings)));
     }
 
-    private JsonObject call(BotChallengeServiceSettings settings, JsonObject payload, int retryCount)
-            throws BotDetectionException {
-
-        BotDetectionException last = null;
-        for (int attempt = 0; attempt <= retryCount; attempt++) {
-            try {
-                return post(settings, payload);
-            } catch (RetryableException e) {
-                last = new BotDetectionException(e.getMessage(), e);
-                if (log.isDebugEnabled() && attempt < retryCount) {
-                    log.debug("Retrying the bot challenge service call after: " + e.getMessage());
-                }
-            }
-        }
-        throw last;
-    }
-
-    private JsonObject post(BotChallengeServiceSettings settings, JsonObject payload)
-            throws BotDetectionException, RetryableException {
+    private JsonObject post(BotChallengeServiceSettings settings, JsonObject payload) throws BotDetectionException {
 
         Timeout timeout = Timeout.ofMilliseconds(settings.getTimeoutMs());
         HttpPost httpPost = new HttpPost(settings.getEndpoint());
@@ -162,41 +140,22 @@ public class BotChallengeServiceClient {
         addAuthentication(httpPost, settings);
         httpPost.setEntity(new StringEntity(payload.toString(), ContentType.APPLICATION_JSON));
 
-        Object result;
+        Reply reply;
         try {
-            result = getHttpClient().execute(httpPost, response -> {
-                int status = response.getCode();
-                String body;
-                try {
-                    body = readBounded(response.getEntity(), MAX_RESPONSE_BYTES);
-                } catch (IOException e) {
-                    return new BotDetectionException(e.getMessage(), e);
-                }
-                if (status >= 500) {
-                    return new RetryableException("Bot challenge service returned HTTP " + status);
-                }
-                JsonObject json;
-                try {
-                    json = parseObject(body);
-                } catch (BotDetectionException e) {
-                    return e;
-                }
-                // Like Actions, SUCCESS and FAILED come with 200; an ERROR answer may come with a 4xx.
-                if (status != 200 && !STATUS_ERROR.equals(getString(json, "actionStatus"))) {
-                    return new BotDetectionException("Bot challenge service returned HTTP " + status);
-                }
-                return json;
-            });
+            reply = getHttpClient().execute(httpPost,
+                    response -> new Reply(response.getCode(), readBody(response.getEntity())));
         } catch (IOException e) {
-            throw new RetryableException("Bot challenge service call failed: " + e.getMessage(), e);
+            throw new BotDetectionException("Bot challenge service call failed: " + e.getMessage(), e);
         }
-        if (result instanceof RetryableException) {
-            throw (RetryableException) result;
+        if (reply.status >= 500) {
+            throw new BotDetectionException("Bot challenge service returned HTTP " + reply.status);
         }
-        if (result instanceof BotDetectionException) {
-            throw (BotDetectionException) result;
+        JsonObject json = parseObject(reply.body);
+        // Like Actions, SUCCESS and FAILED come with 200; an ERROR answer may come with a 4xx.
+        if (reply.status != 200 && !STATUS_ERROR.equals(getString(json, "actionStatus"))) {
+            throw new BotDetectionException("Bot challenge service returned HTTP " + reply.status);
         }
-        return (JsonObject) result;
+        return json;
     }
 
     static void addAuthentication(HttpPost httpPost, BotChallengeServiceSettings settings) {
@@ -235,11 +194,6 @@ public class BotChallengeServiceClient {
             addIfPresent(application, "id", request.getApplicationId());
             addIfPresent(application, "name", request.getApplication());
             event.add("application", application);
-        }
-        if (settings.isSendUsername() && StringUtils.isNotBlank(request.getUsername())) {
-            JsonObject user = new JsonObject();
-            user.addProperty("username", request.getUsername());
-            event.add("user", user);
         }
         if (request.getFlowType() != null || request.getSessionId() != null) {
             JsonObject flow = new JsonObject();
@@ -358,32 +312,25 @@ public class BotChallengeServiceClient {
     }
 
     /**
-     * Read a response body as UTF-8, refusing anything larger than {@code maxBytes}.
+     * Read a response body as UTF-8, refusing anything larger than {@link #MAX_RESPONSE_BYTES}.
      */
-    static String readBounded(HttpEntity entity, int maxBytes) throws IOException {
+    static String readBody(HttpEntity entity) throws IOException {
 
         if (entity == null) {
             return null;
         }
-        if (entity.getContentLength() > maxBytes) {
-            throw new IOException("Bot challenge service response is larger than " + maxBytes + " bytes");
+        if (entity.getContentLength() > MAX_RESPONSE_BYTES) {
+            throw new IOException("Bot challenge service response is larger than " + MAX_RESPONSE_BYTES + " bytes");
         }
-        try (InputStream in = entity.getContent()) {
-            if (in == null) {
-                return null;
+        try {
+            String body = EntityUtils.toString(entity, StandardCharsets.UTF_8, MAX_RESPONSE_BYTES + 1);
+            if (body != null && body.length() > MAX_RESPONSE_BYTES) {
+                throw new IOException("Bot challenge service response is larger than " + MAX_RESPONSE_BYTES +
+                        " bytes");
             }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int total = 0;
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                total += read;
-                if (total > maxBytes) {
-                    throw new IOException("Bot challenge service response is larger than " + maxBytes + " bytes");
-                }
-                out.write(buffer, 0, read);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            return body;
+        } catch (ParseException e) {
+            throw new IOException("Unable to read the bot challenge service response", e);
         }
     }
 
@@ -443,20 +390,17 @@ public class BotChallengeServiceClient {
     }
 
     /**
-     * A failure worth retrying: no connection, a timeout, or an HTTP 5xx.
+     * Status and body of a service response.
      */
-    static class RetryableException extends Exception {
+    private static final class Reply {
 
-        private static final long serialVersionUID = -3015632270815437162L;
+        private final int status;
+        private final String body;
 
-        RetryableException(String message) {
+        private Reply(int status, String body) {
 
-            super(message);
-        }
-
-        RetryableException(String message, Throwable cause) {
-
-            super(message, cause);
+            this.status = status;
+            this.body = body;
         }
     }
 }

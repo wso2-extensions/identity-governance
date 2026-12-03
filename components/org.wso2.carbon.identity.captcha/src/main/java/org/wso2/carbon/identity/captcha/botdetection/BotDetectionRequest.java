@@ -40,7 +40,6 @@ public class BotDetectionRequest {
     private String userAgent;
     private String correlationId;
     private String requestPath;
-    private String username;
     private String captchaToken;
     private String reference;
     private Map<String, List<String>> headers = Collections.emptyMap();
@@ -170,20 +169,6 @@ public class BotDetectionRequest {
     public BotDetectionRequest setRequestPath(String requestPath) {
 
         this.requestPath = requestPath;
-        return this;
-    }
-
-    /**
-     * @return Username, only when it is already known and {@code send_username} is enabled.
-     */
-    public String getUsername() {
-
-        return username;
-    }
-
-    public BotDetectionRequest setUsername(String username) {
-
-        this.username = username;
         return this;
     }
 

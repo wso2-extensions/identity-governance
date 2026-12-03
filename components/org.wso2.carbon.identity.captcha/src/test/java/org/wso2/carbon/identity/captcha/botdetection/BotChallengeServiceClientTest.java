@@ -24,6 +24,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.InputStreamEntity;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -32,6 +33,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -106,7 +108,6 @@ public class BotChallengeServiceClientTest {
                 .setUserAgent("Mozilla/5.0")
                 .setRequestPath("/commonauth")
                 .setCorrelationId("corr-1")
-                .setUsername("alice")
                 .setHeaders(headers);
     }
 
@@ -135,7 +136,7 @@ public class BotChallengeServiceClientTest {
         JsonObject header = request.getAsJsonArray("additionalHeaders").get(0).getAsJsonObject();
         assertEquals(header.get("name").getAsString(), "x-correlation-id");
         assertEquals(header.getAsJsonArray("value").get(0).getAsString(), "corr-1");
-        // No username unless the organization allows it, and no captcha on a decision.
+        // No username and no captcha on a decision.
         assertFalse(event.has("user"));
         assertFalse(event.has("captcha"));
     }
@@ -143,17 +144,15 @@ public class BotChallengeServiceClientTest {
     @Test
     public void testVerificationEvent() throws Exception {
 
-        Map<String, String> overrides = new HashMap<>();
-        overrides.put(BotChallengeServiceConnector.SEND_USERNAME, "true");
         BotDetectionRequest request = loginRequest().setCaptchaToken("tok").setReference("ref-1")
                 .setCorrelationId(null);
         JsonObject json = BotChallengeServiceClient.toJson(BotChallengeServiceClient.EVENT_VERIFICATION, request,
-                settings("https://bot.example.com/check", overrides));
+                settings("https://bot.example.com/check", Collections.emptyMap()));
 
         assertEquals(json.get("eventType").getAsString(), "CHALLENGE_VERIFICATION");
         assertEquals(json.get("requestId").getAsString().length(), 36);
         JsonObject event = json.getAsJsonObject("event");
-        assertEquals(event.getAsJsonObject("user").get("username").getAsString(), "alice");
+        assertFalse(event.has("user"));
         assertEquals(event.getAsJsonObject("captcha").get("token").getAsString(), "tok");
         assertEquals(event.getAsJsonObject("captcha").get("reference").getAsString(), "ref-1");
         assertEquals(event.getAsJsonObject("request").getAsJsonArray("additionalHeaders").size(), 0);
@@ -235,14 +234,18 @@ public class BotChallengeServiceClientTest {
     }
 
     @Test
-    public void testReadBounded() throws Exception {
+    public void testReadBody() throws Exception {
 
         char[] big = new char[BotChallengeServiceClient.MAX_RESPONSE_BYTES + 1];
         Arrays.fill(big, 'x');
-        expectThrows(IOException.class, () -> BotChallengeServiceClient.readBounded(
-                new StringEntity(new String(big), ContentType.TEXT_PLAIN), BotChallengeServiceClient.MAX_RESPONSE_BYTES));
-        assertEquals(BotChallengeServiceClient.readBounded(new StringEntity("ok", ContentType.TEXT_PLAIN), 10), "ok");
-        assertNull(BotChallengeServiceClient.readBounded(null, 10));
+        expectThrows(IOException.class, () -> BotChallengeServiceClient.readBody(
+                new StringEntity(new String(big), ContentType.TEXT_PLAIN)));
+        // Without a declared length, the body is still cut off at the limit.
+        expectThrows(IOException.class, () -> BotChallengeServiceClient.readBody(new InputStreamEntity(
+                new ByteArrayInputStream(new String(big).getBytes(StandardCharsets.UTF_8)), -1,
+                ContentType.TEXT_PLAIN)));
+        assertEquals(BotChallengeServiceClient.readBody(new StringEntity("ok", ContentType.TEXT_PLAIN)), "ok");
+        assertNull(BotChallengeServiceClient.readBody(null));
     }
 
     @Test
@@ -257,7 +260,7 @@ public class BotChallengeServiceClientTest {
         auth.put(BotChallengeServiceConnector.AUTH_USERNAME, "X-API-Key");
         auth.put(BotChallengeServiceConnector.AUTH_SECRET, "k1");
 
-        BotDetectionDecision decision = client.decide(settings(uri, auth), loginRequest(), 0);
+        BotDetectionDecision decision = client.decide(settings(uri, auth), loginRequest());
 
         assertEquals(decision.getAction(), BotDetectionDecision.Action.ALLOW);
         assertEquals(decision.getReference(), "r9");
@@ -272,18 +275,18 @@ public class BotChallengeServiceClientTest {
         String uri = serve(400, "{\"actionStatus\":\"ERROR\",\"errorMessage\":\"bad\"}", null, null, null);
 
         expectThrows(BotDetectionException.class, () -> client.verify(settings(uri, Collections.emptyMap()),
-                loginRequest().setCaptchaToken("t"), 0));
+                loginRequest().setCaptchaToken("t")));
     }
 
     @Test
-    public void testServerErrorIsRetried() throws Exception {
+    public void testServerErrorIsNotRetried() throws Exception {
 
         AtomicInteger calls = new AtomicInteger();
         String uri = serve(500, "{}", calls, null, null);
 
         expectThrows(BotDetectionException.class, () -> client.verify(settings(uri, Collections.emptyMap()),
-                loginRequest().setCaptchaToken("t"), 2));
-        assertEquals(calls.get(), 3);
+                loginRequest().setCaptchaToken("t")));
+        assertEquals(calls.get(), 1);
     }
 
     @Test
@@ -295,7 +298,7 @@ public class BotChallengeServiceClientTest {
                 null);
 
         expectThrows(BotDetectionException.class, () -> client.decide(settings(uri, Collections.emptyMap()),
-                loginRequest(), 0));
+                loginRequest()));
     }
 
     private String serve(int status, String response, AtomicInteger calls, AtomicReference<String> body,

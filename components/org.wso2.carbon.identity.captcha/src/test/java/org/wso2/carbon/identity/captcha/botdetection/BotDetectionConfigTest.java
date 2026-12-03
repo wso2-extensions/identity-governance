@@ -41,7 +41,6 @@ public class BotDetectionConfigTest {
         properties.setProperty("bot.detection.enabled", "true");
         properties.setProperty("bot.detection.allowed_hosts", " Bot.Example.com, localhost ,,");
         properties.setProperty("bot.detection.max_timeout_ms", "2500");
-        properties.setProperty("bot.detection.retry_count", "1");
         properties.setProperty("bot.detection.correlation_header", "X-Request-Id");
 
         BotDetectionConfig config = BotDetectionConfig.fromProperties(properties);
@@ -49,7 +48,6 @@ public class BotDetectionConfigTest {
         assertTrue(config.isEnabled());
         assertEquals(config.getAllowedHosts(), new LinkedHashSet<>(Arrays.asList("bot.example.com", "localhost")));
         assertEquals(config.getMaxTimeoutMs(), 2500);
-        assertEquals(config.getRetryCount(), 1);
         assertEquals(config.getCorrelationHeader(), "X-Request-Id");
     }
 
@@ -59,25 +57,13 @@ public class BotDetectionConfigTest {
         Properties properties = new Properties();
         properties.setProperty("bot.detection.enabled", "true");
         properties.setProperty("bot.detection.max_timeout_ms", "-5");
-        properties.setProperty("bot.detection.retry_count", "lots");
 
         BotDetectionConfig config = BotDetectionConfig.fromProperties(properties);
 
         assertTrue(config.isEnabled());
         assertTrue(config.getAllowedHosts().isEmpty());
         assertEquals(config.getMaxTimeoutMs(), BotDetectionConfig.DEFAULT_MAX_TIMEOUT_MS);
-        assertEquals(config.getRetryCount(), 0);
         assertEquals(config.getCorrelationHeader(), "X-Correlation-ID");
-    }
-
-    @Test
-    public void testRetryCountIsCapped() {
-
-        Properties properties = new Properties();
-        properties.setProperty("bot.detection.enabled", "true");
-        properties.setProperty("bot.detection.retry_count", "50");
-
-        assertEquals(BotDetectionConfig.fromProperties(properties).getRetryCount(), 3);
     }
 
     @DataProvider
