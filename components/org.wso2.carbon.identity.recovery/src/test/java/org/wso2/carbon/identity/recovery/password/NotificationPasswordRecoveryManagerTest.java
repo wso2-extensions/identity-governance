@@ -320,6 +320,35 @@ public class NotificationPasswordRecoveryManagerTest {
         }
     }
 
+    @DataProvider(name = "blankConfirmationCodes")
+    public Object[][] blankConfirmationCodes() {
+
+        return new Object[][]{
+                {null},
+                {""},
+                {"  "}
+        };
+    }
+
+    @Test(dataProvider = "blankConfirmationCodes")
+    public void testGetValidatedUserWithBlankCode(String code) throws Exception {
+
+        NotificationPasswordRecoveryManager manager = NotificationPasswordRecoveryManager.getInstance();
+
+        try (MockedStatic<JDBCRecoveryDataStore> jdbcRecoveryDataStoreMock = mockStatic(JDBCRecoveryDataStore.class)) {
+            jdbcRecoveryDataStoreMock.when(JDBCRecoveryDataStore::getInstance).thenReturn(userRecoveryDataStore);
+
+            try {
+                manager.getValidatedUser(code, RecoverySteps.UPDATE_PASSWORD.name());
+                fail("Expected an IdentityRecoveryClientException was not thrown");
+            } catch (IdentityRecoveryClientException e) {
+                assertEquals(e.getErrorCode(),
+                        IdentityRecoveryConstants.ErrorMessages.ERROR_CODE_INVALID_CODE.getCode());
+            }
+            Mockito.verifyNoInteractions(userRecoveryDataStore);
+        }
+    }
+
     @Test
     public void testSendRecoveryNotification_AccountLocked_HideUserExistenceEnabled() throws Exception {
 

@@ -1324,6 +1324,9 @@ public class NotificationPasswordRecoveryManager {
      */
     public User getValidatedUser(String code, String recoveryStep) throws IdentityRecoveryException {
 
+        if (StringUtils.isBlank(code)) {
+            throw Utils.handleClientException(IdentityRecoveryConstants.ErrorMessages.ERROR_CODE_INVALID_CODE, null);
+        }
         UserRecoveryDataStore userRecoveryDataStore = JDBCRecoveryDataStore.getInstance();
         UserRecoveryData userRecoveryData;
         try {
