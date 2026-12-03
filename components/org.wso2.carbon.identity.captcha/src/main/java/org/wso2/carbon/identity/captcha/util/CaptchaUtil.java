@@ -44,8 +44,12 @@ import org.wso2.carbon.identity.application.authentication.framework.config.mode
 import org.wso2.carbon.identity.application.authentication.framework.config.model.SequenceConfig;
 import org.wso2.carbon.identity.application.authentication.framework.config.model.StepConfig;
 import org.wso2.carbon.identity.application.authentication.framework.context.AuthenticationContext;
+import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkUtils;
 import org.wso2.carbon.identity.application.common.model.Property;
 import org.wso2.carbon.identity.application.common.model.User;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionConfig;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecision;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.exception.CaptchaClientException;
 import org.wso2.carbon.identity.captcha.exception.CaptchaException;
 import org.wso2.carbon.identity.captcha.exception.CaptchaServerException;
@@ -82,6 +86,7 @@ import java.util.Map;
 import java.util.Properties;
 
 import javax.servlet.ServletRequest;
+import javax.servlet.http.HttpServletRequest;
 
 import static org.wso2.carbon.identity.captcha.util.CaptchaConstants.BASIC_AUTH_MECHANISM;
 import static org.wso2.carbon.identity.captcha.util.CaptchaConstants.ENABLE_GENERIC_CAPTCHA_VALIDATION;
@@ -124,6 +129,7 @@ public class CaptchaUtil {
                 CaptchaDataHolder.getInstance().setReCaptchaEnabled(true);
                 resolveSecrets(properties);
                 setReCaptchaConfigs(properties);
+                CaptchaDataHolder.getInstance().setBotDetectionConfig(BotDetectionConfig.fromProperties(properties));
                 //setSSOLoginConnectorConfigs(properties);
                 //setPathBasedConnectorConfigs(properties);
             } else {
@@ -276,6 +282,15 @@ public class CaptchaUtil {
     }
 
     public static boolean isValidCaptcha(String reCaptchaResponse) throws CaptchaException {
+
+        // When the organization's bot challenge service is on, it checks the token instead of Google.
+        Boolean validated = BotDetectionService.getInstance().validateToken(reCaptchaResponse);
+        if (validated != null) {
+            if (!validated) {
+                throw new CaptchaClientException("The captcha token was rejected by the bot challenge service.");
+            }
+            return true;
+        }
 
         String reCaptchaType = CaptchaDataHolder.getInstance().getReCaptchaType();
 
@@ -1026,5 +1041,50 @@ public class CaptchaUtil {
             log.error("Error occurred while retrieving application basic info for app ID: " + appId, e);
             return false;
         }
+    }
+
+    /**
+     * For the login page: what bot detection decided for this login session, asking the provider the first time.
+     *
+     * @param request        Login page request.
+     * @param sessionDataKey sessionDataKey of the login session.
+     * @return "ALLOW", "CAPTCHA" or "BLOCK", or null when bot detection doesn't apply and the page keeps
+     * today's reCaptcha parameter.
+     */
+    public static String getBotDetectionLoginAction(HttpServletRequest request, String sessionDataKey) {
+
+        BotDetectionDecision.Action action =
+                BotDetectionService.getInstance().getLoginAction(request, sessionDataKey);
+        return action == null ? null : action.name();
+    }
+
+    /**
+     * @return Page a blocked login is sent to.
+     */
+    public static String getBotDetectionAccessDeniedPage() {
+
+        return BotDetectionService.getInstance().getAccessDeniedPage();
+    }
+
+    /**
+     * @param sessionDataKey sessionDataKey of a login session.
+     * @return True if the application's adaptive script turned off the login captcha for this login.
+     */
+    public static boolean isLoginCaptchaSkipped(String sessionDataKey) {
+
+        if (StringUtils.isBlank(sessionDataKey)) {
+            return false;
+        }
+        return isLoginCaptchaSkipped(FrameworkUtils.getAuthenticationContextFromCache(sessionDataKey));
+    }
+
+    /**
+     * @param context Authentication context of a login.
+     * @return True if the application's adaptive script turned off the login captcha for this login.
+     */
+    public static boolean isLoginCaptchaSkipped(AuthenticationContext context) {
+
+        return context != null &&
+                CaptchaConstants.TRUE.equals(context.getProperty(CaptchaConstants.LOGIN_CAPTCHA_SKIPPED_PROPERTY));
     }
 }
