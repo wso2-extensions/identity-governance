@@ -279,13 +279,33 @@ public class BotChallengeServiceClientTest {
     }
 
     @Test
-    public void testServerErrorIsNotRetried() throws Exception {
+    public void testServerErrorIsRetriedAsConfigured() throws Exception {
 
         AtomicInteger calls = new AtomicInteger();
         String uri = serve(500, "{}", calls, null, null);
 
+        // No retries by default.
         expectThrows(BotDetectionException.class, () -> client.verify(settings(uri, Collections.emptyMap()),
                 loginRequest().setCaptchaToken("t")));
+        assertEquals(calls.get(), 1);
+
+        calls.set(0);
+        Map<String, String> retries = new HashMap<>();
+        retries.put(BotChallengeServiceConnector.RETRY_COUNT, "2");
+        expectThrows(BotDetectionException.class, () -> client.verify(settings(uri, retries),
+                loginRequest().setCaptchaToken("t")));
+        assertEquals(calls.get(), 3);
+    }
+
+    @Test
+    public void testErrorAnswerIsNotRetried() throws Exception {
+
+        AtomicInteger calls = new AtomicInteger();
+        String uri = serve(400, "{\"actionStatus\":\"ERROR\",\"errorMessage\":\"bad\"}", calls, null, null);
+        Map<String, String> retries = new HashMap<>();
+        retries.put(BotChallengeServiceConnector.RETRY_COUNT, "2");
+
+        expectThrows(BotDetectionException.class, () -> client.decide(settings(uri, retries), loginRequest()));
         assertEquals(calls.get(), 1);
     }
 

@@ -66,10 +66,12 @@ public class BotChallengeServiceSettings {
     private final String authSecret;
     private final Set<String> allowedHeaders;
     private final int timeoutMs;
+    private final int retryCount;
     private final boolean allowOnError;
 
     private BotChallengeServiceSettings(URI endpoint, AuthType authType, String authUsername, String authSecret,
-                                        Set<String> allowedHeaders, int timeoutMs, boolean allowOnError) {
+                                        Set<String> allowedHeaders, int timeoutMs, int retryCount,
+                                        boolean allowOnError) {
 
         this.endpoint = endpoint;
         this.authType = authType;
@@ -77,6 +79,7 @@ public class BotChallengeServiceSettings {
         this.authSecret = authSecret;
         this.allowedHeaders = allowedHeaders;
         this.timeoutMs = timeoutMs;
+        this.retryCount = retryCount;
         this.allowOnError = allowOnError;
     }
 
@@ -116,6 +119,7 @@ public class BotChallengeServiceSettings {
                 serverConfig.getMaxTimeoutMs());
         return new BotChallengeServiceSettings(endpoint, authType, authUsername, authSecret,
                 parseHeaders(get(values, BotChallengeServiceConnector.ALLOWED_HEADERS)), timeoutMs,
+                parseRetryCount(get(values, BotChallengeServiceConnector.RETRY_COUNT)),
                 Boolean.parseBoolean(get(values, BotChallengeServiceConnector.ALLOW_ON_ERROR)));
     }
 
@@ -161,6 +165,22 @@ public class BotChallengeServiceSettings {
             }
         }
         return Math.min(timeout, maxTimeoutMs);
+    }
+
+    /**
+     * @return The retry count, 0 when it is missing or invalid, and at most
+     * {@value BotChallengeServiceConnector#MAX_RETRY_COUNT}.
+     */
+    private static int parseRetryCount(String value) {
+
+        if (value == null) {
+            return 0;
+        }
+        try {
+            return Math.min(BotChallengeServiceConnector.MAX_RETRY_COUNT, Math.max(0, Integer.parseInt(value)));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private static Set<String> parseHeaders(String value) {
@@ -223,6 +243,14 @@ public class BotChallengeServiceSettings {
      * @return True if a failed decision lets the user through; false (default) shows the captcha. A failed token
      * check always rejects the submit.
      */
+    /**
+     * @return Extra attempts after a connection failure, a timeout or an HTTP 5xx.
+     */
+    public int getRetryCount() {
+
+        return retryCount;
+    }
+
     public boolean isAllowOnError() {
 
         return allowOnError;
@@ -231,6 +259,6 @@ public class BotChallengeServiceSettings {
     @Override
     public String toString() {
 
-        return "endpoint=" + endpoint + ", auth=" + authType + ", timeoutMs=" + timeoutMs;
+        return "endpoint=" + endpoint + ", auth=" + authType + ", timeoutMs=" + timeoutMs + ", retries=" + retryCount;
     }
 }

@@ -65,6 +65,7 @@ public class BotChallengeServiceConnectorTest {
         assertEquals(defaults.getProperty(BotChallengeServiceConnector.ENABLE), "false");
         assertEquals(defaults.getProperty(BotChallengeServiceConnector.ENDPOINT_URI), "none");
         assertEquals(defaults.getProperty(BotChallengeServiceConnector.TIMEOUT_MS), "1000");
+        assertEquals(defaults.getProperty(BotChallengeServiceConnector.RETRY_COUNT), "0");
     }
 
     @Test

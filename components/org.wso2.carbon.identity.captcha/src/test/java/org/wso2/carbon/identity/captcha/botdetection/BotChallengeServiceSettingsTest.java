@@ -79,6 +79,7 @@ public class BotChallengeServiceSettingsTest {
         values.put(BotChallengeServiceConnector.AUTH_SECRET, "s3cret");
         values.put(BotChallengeServiceConnector.ALLOWED_HEADERS, "X-Correlation-ID, x-edge-score");
         values.put(BotChallengeServiceConnector.TIMEOUT_MS, "800");
+        values.put(BotChallengeServiceConnector.RETRY_COUNT, "2");
         values.put(BotChallengeServiceConnector.ALLOW_ON_ERROR, "true");
 
         BotChallengeServiceSettings settings = BotChallengeServiceSettings.resolve(values,
@@ -91,6 +92,7 @@ public class BotChallengeServiceSettingsTest {
         assertEquals(settings.getAllowedHeaders(),
                 new LinkedHashSet<>(Arrays.asList("x-correlation-id", "x-edge-score")));
         assertEquals(settings.getTimeoutMs(), 800);
+        assertEquals(settings.getRetryCount(), 2);
         assertTrue(settings.isAllowOnError());
     }
 
@@ -105,7 +107,18 @@ public class BotChallengeServiceSettingsTest {
         assertNull(settings.getAuthSecret());
         assertTrue(settings.getAllowedHeaders().isEmpty());
         assertEquals(settings.getTimeoutMs(), 1000);
+        assertEquals(settings.getRetryCount(), 0);
         assertFalse(settings.isAllowOnError());
+    }
+
+    @Test
+    public void testRetryCountIsCapped() throws Exception {
+
+        Map<String, String> values = org("https://bot.example.com/check");
+        values.put(BotChallengeServiceConnector.RETRY_COUNT, "50");
+        assertEquals(BotChallengeServiceSettings.resolve(values, server("bot.example.com", null)).getRetryCount(), 3);
+        values.put(BotChallengeServiceConnector.RETRY_COUNT, "lots");
+        assertEquals(BotChallengeServiceSettings.resolve(values, server("bot.example.com", null)).getRetryCount(), 0);
     }
 
     @Test

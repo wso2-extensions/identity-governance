@@ -140,12 +140,31 @@ public class BotChallengeServiceClient {
         addAuthentication(httpPost, settings);
         httpPost.setEntity(new StringEntity(payload.toString(), ContentType.APPLICATION_JSON));
 
-        Reply reply;
-        try {
-            reply = getHttpClient().execute(httpPost,
-                    response -> new Reply(response.getCode(), readBody(response.getEntity())));
-        } catch (IOException e) {
-            throw new BotDetectionException("Bot challenge service call failed: " + e.getMessage(), e);
+        Reply reply = null;
+        for (int attempt = 0; attempt <= settings.getRetryCount(); attempt++) {
+            if (attempt > 0 && log.isDebugEnabled()) {
+                log.debug("Retrying the bot challenge service call, attempt " + (attempt + 1));
+            }
+            try {
+                reply = getHttpClient().execute(httpPost, response -> {
+                    try {
+                        return new Reply(response.getCode(), readBody(response.getEntity()), null);
+                    } catch (IOException e) {
+                        // An unreadable or oversized body isn't worth retrying.
+                        return new Reply(response.getCode(), null, e.getMessage());
+                    }
+                });
+            } catch (IOException e) {
+                // No connection or a timeout: retry while attempts remain.
+                reply = new Reply(0, null, "Bot challenge service call failed: " + e.getMessage());
+                continue;
+            }
+            if (reply.status < 500) {
+                break;
+            }
+        }
+        if (reply.status == 0 || reply.error != null) {
+            throw new BotDetectionException(reply.error);
         }
         if (reply.status >= 500) {
             throw new BotDetectionException("Bot challenge service returned HTTP " + reply.status);
@@ -390,17 +409,19 @@ public class BotChallengeServiceClient {
     }
 
     /**
-     * Status and body of a service response.
+     * Status and body of a service response, or why there is none (status 0 when no response arrived).
      */
     private static final class Reply {
 
         private final int status;
         private final String body;
+        private final String error;
 
-        private Reply(int status, String body) {
+        private Reply(int status, String body, String error) {
 
             this.status = status;
             this.body = body;
+            this.error = error;
         }
     }
 }

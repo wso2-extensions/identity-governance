@@ -50,12 +50,16 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
     public static final String AUTH_SECRET = "__secret__botChallenge.endpoint.authSecret";
     public static final String ALLOWED_HEADERS = "botChallenge.endpoint.allowedHeaders";
     public static final String TIMEOUT_MS = "botChallenge.timeoutMs";
+    public static final String RETRY_COUNT = "botChallenge.retryCount";
     public static final String ALLOW_ON_ERROR = "botChallenge.allowOnError";
 
     static final String DEFAULT_TIMEOUT_MS = "1000";
+    static final String DEFAULT_RETRY_COUNT = "0";
+    /** Most retries an organization can set, so a failing service can't hold a page for long. */
+    static final int MAX_RETRY_COUNT = 3;
 
     private static final String[] PROPERTY_NAMES = {ENABLE, ENDPOINT_URI, AUTH_TYPE, AUTH_USERNAME, AUTH_SECRET,
-            ALLOWED_HEADERS, TIMEOUT_MS, ALLOW_ON_ERROR};
+            ALLOWED_HEADERS, TIMEOUT_MS, RETRY_COUNT, ALLOW_ON_ERROR};
 
     @Override
     public String getName() {
@@ -98,6 +102,7 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         names.put(AUTH_SECRET, "Password, token or API key");
         names.put(ALLOWED_HEADERS, "Forwarded request headers");
         names.put(TIMEOUT_MS, "Timeout (ms)");
+        names.put(RETRY_COUNT, "Retries");
         names.put(ALLOW_ON_ERROR, "Allow when a decision fails");
         return names;
     }
@@ -115,6 +120,8 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         descriptions.put(AUTH_SECRET, "The password for BASIC, the token for BEARER, or the key for API_KEY.");
         descriptions.put(ALLOWED_HEADERS, "Comma-separated request headers to forward, such as x-correlation-id.");
         descriptions.put(TIMEOUT_MS, "Timeout for each call, capped by the server's [bot_detection] max_timeout_ms.");
+        descriptions.put(RETRY_COUNT, "Extra attempts after a connection failure, a timeout or an HTTP 5xx, from 0 to " +
+                MAX_RETRY_COUNT + ". Each attempt can take the full timeout.");
         descriptions.put(ALLOW_ON_ERROR, "When a decision can't be obtained, let the user through instead of " +
                 "showing the captcha. A token that can't be checked is always rejected.");
         return descriptions;
@@ -173,6 +180,7 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         meta.put(AUTH_SECRET, secret);
         meta.put(ALLOWED_HEADERS, typed(string));
         meta.put(TIMEOUT_MS, typed(IdentityMgtConstants.DataTypes.INTEGER.getValue()));
+        meta.put(RETRY_COUNT, typed(IdentityMgtConstants.DataTypes.INTEGER.getValue()));
         meta.put(ALLOW_ON_ERROR, typed(bool));
         return meta;
     }
@@ -187,6 +195,7 @@ public class BotChallengeServiceConnector implements IdentityConnectorConfig {
         defaults.put(AUTH_SECRET, NONE);
         defaults.put(ALLOWED_HEADERS, NONE);
         defaults.put(TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
+        defaults.put(RETRY_COUNT, DEFAULT_RETRY_COUNT);
         defaults.put(ALLOW_ON_ERROR, "false");
         return defaults;
     }
