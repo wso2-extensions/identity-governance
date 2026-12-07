@@ -425,7 +425,7 @@ public class UserProvisioningExecutor implements Executor {
             Map<String, String> existingClaims = null;
             if (isProfileUpdate) {
                 skipVerificationOnUpdate(userClaims);
-                existingClaims = userStoreManager.getUserClaimValues(domainQualifiedName, claimUris, null);
+                existingClaims = userStoreManager.getUserClaimValues(domainQualifiedName, claimUris.clone(), null);
             }
             userStoreManager.setUserClaimValues(domainQualifiedName, userClaims, null);
             if (isProfileUpdate) {
