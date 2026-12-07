@@ -1802,6 +1802,38 @@ public class UserProvisioningExecutorTest {
     }
 
     @Test
+    public void testExecuteProfileUpdatePublishesEmailVerifiedForOtpVerifiedEmail() throws Exception {
+
+        Map<String, String> updatedClaims = new HashMap<>();
+        updatedClaims.put(EMAIL_ADDRESS_CLAIM, "new@example.com");
+        updatedClaims.put(EMAIL_VERIFIED_CLAIM, "true");
+        updatedClaims.put(VERIFIED_EMAIL_ADDRESSES_CLAIM, "new@example.com");
+        FlowExecutionContext context = buildContextWithUpdatedClaims(PROFILE_UPDATE.getType(), updatedClaims);
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        setupPreUpdateProfileActionMocks(false);
+        IdentityEventService identityEventService = mock(IdentityEventService.class);
+        when(IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService())
+                .thenReturn(identityEventService);
+        Map<String, String> existingClaims = new HashMap<>();
+        existingClaims.put(EMAIL_ADDRESS_CLAIM, "old@example.com");
+        existingClaims.put(EMAIL_VERIFIED_CLAIM, "true");
+        existingClaims.put(VERIFIED_EMAIL_ADDRESSES_CLAIM, "old@example.com");
+        when(userStoreManager.getUserClaimValues(anyString(), any(String[].class), isNull()))
+                .thenReturn(existingClaims, updatedClaims);
+
+        ExecutorResponse response = executor.execute(context);
+
+        assertEquals(response.getResult(), STATUS_COMPLETE);
+        ArgumentCaptor<Event> eventCaptor = ArgumentCaptor.forClass(Event.class);
+        verify(identityEventService).handleEvent(eventCaptor.capture());
+        Event event = eventCaptor.getValue();
+        assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.USER_CLAIMS_ADDED),
+                Collections.emptyMap());
+        assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.USER_CLAIMS_MODIFIED),
+                updatedClaims);
+    }
+
+    @Test
     public void testExecuteProfileUpdateWithUnchangedClaimsSkipsProfileUpdateEvent() throws Exception {
 
         FlowExecutionContext context = buildContextWithUpdatedClaim(PROFILE_UPDATE.getType(), GIVEN_NAME_CLAIM, "John");

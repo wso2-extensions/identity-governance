@@ -460,6 +460,10 @@ public class UserProvisioningExecutor implements Executor {
                     userClaimsModified.put(entry.getKey(), entry.getValue());
                 }
             }
+            addVerifiedClaim(updatedClaims, IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM,
+                    IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM, userClaimsAdded, userClaimsModified);
+            addVerifiedClaim(updatedClaims, IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM,
+                    IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM, userClaimsAdded, userClaimsModified);
         } catch (UserStoreException e) {
             LOG.error("Error while retrieving the updated claims of the user: " + user.getUserId() + " in the flow: "
                     + context.getContextIdentifier(), e);
@@ -495,6 +499,22 @@ public class UserProvisioningExecutor implements Executor {
         } catch (IdentityEventException e) {
             LOG.error("Error occurred publishing event POST_USER_PROFILE_UPDATE for user: " + user.getUserId()
                     + " in the flow: " + context.getContextIdentifier(), e);
+        }
+    }
+
+    private void addVerifiedClaim(Map<String, String> updatedClaims, String claimUri, String verifiedClaimUri,
+                                  Map<String, String> userClaimsAdded, Map<String, String> userClaimsModified) {
+
+        String verifiedClaimValue = updatedClaims.get(verifiedClaimUri);
+        if (!Boolean.parseBoolean(verifiedClaimValue)) {
+            return;
+        }
+        if (userClaimsAdded.containsKey(claimUri)) {
+            userClaimsModified.remove(verifiedClaimUri);
+            userClaimsAdded.put(verifiedClaimUri, verifiedClaimValue);
+        } else if (userClaimsModified.containsKey(claimUri)) {
+            userClaimsAdded.remove(verifiedClaimUri);
+            userClaimsModified.put(verifiedClaimUri, verifiedClaimValue);
         }
     }
 
