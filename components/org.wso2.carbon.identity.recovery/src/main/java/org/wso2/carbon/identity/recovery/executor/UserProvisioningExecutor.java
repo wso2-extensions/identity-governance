@@ -208,7 +208,7 @@ public class UserProvisioningExecutor implements Executor {
                 resolveVerifiedClaims(userClaims);
             }
             handlePreUpdateProfileAction(userClaims, user, context);
-            handleUserPasswordUpdate(userCredentials, user, userStoreManager, context);
+            handleUserPasswordUpdate(userCredentials, user, userStoreManager, userStoreDomainName, context);
             handleUserClaimUpdate(userClaims, user, userStoreManager, userStoreDomainName, context);
 
             ExecutorConsentUtils.processUserConsent(COMPONENT_ID, context, user, userStoreDomainName);
@@ -250,7 +250,8 @@ public class UserProvisioningExecutor implements Executor {
     }
 
     private void handleUserPasswordUpdate(Map<String, char[]> userCredentials, FlowUser flowUser,
-                                          UserStoreManager userStoreManager, FlowExecutionContext context)
+                                          UserStoreManager userStoreManager, String userStoreDomainName,
+                                          FlowExecutionContext context)
             throws FlowEngineException, UserStoreException {
 
         if (INVITED_USER_REGISTRATION.getType().equalsIgnoreCase(context.getFlowType())) {
@@ -261,7 +262,7 @@ public class UserProvisioningExecutor implements Executor {
             }
             String recoveryScenario = getRecoveryScenario(context);
             try {
-                enterFlow();
+                enterFlow(Flow.Name.INVITED_USER_REGISTRATION, Flow.InitiatingPersona.ADMIN);
                 handlePrePasswordUpdate(user, recoveryScenario, confirmationCode);
                 updateUserPassword(userCredentials, flowUser, userStoreManager);
                 String userId = ((AbstractUserStoreManager) userStoreManager)
@@ -273,6 +274,15 @@ public class UserProvisioningExecutor implements Executor {
             }
         } else if (PASSWORD_RECOVERY.getType().equalsIgnoreCase(context.getFlowType())) {
             updateUserPassword(userCredentials, flowUser, userStoreManager);
+        } else if (PROFILE_UPDATE.getType().equalsIgnoreCase(context.getFlowType()) &&
+                userCredentials.containsKey(PASSWORD_KEY)) {
+            try {
+                enterFlow(Flow.Name.CREDENTIAL_UPDATE, Flow.InitiatingPersona.USER);
+                updateUserPassword(userCredentials, flowUser, userStoreManager);
+                publishPostAddNewPasswordEvent(flowUser, userStoreDomainName, context);
+            } finally {
+                IdentityContext.getThreadLocalIdentityContext().exitFlow();
+            }
         }
     }
 
@@ -1029,7 +1039,7 @@ public class UserProvisioningExecutor implements Executor {
         return (value != null) ? value.toString() : null;
     }
 
-    private void enterFlow() {
+    private void enterFlow(Flow.Name flowName, Flow.InitiatingPersona defaultInitiatingPersona) {
 
         Flow.InitiatingPersona initiatingPersona;
         Flow existingFlow = IdentityContext.getThreadLocalIdentityContext().getCurrentFlow();
@@ -1037,15 +1047,47 @@ public class UserProvisioningExecutor implements Executor {
         if (existingFlow != null) {
             initiatingPersona = existingFlow.getInitiatingPersona();
         } else {
-            initiatingPersona = Flow.InitiatingPersona.ADMIN;
+            initiatingPersona = defaultInitiatingPersona;
         }
 
-        Flow flow = new Flow.Builder()
-                .name(Flow.Name.INVITED_USER_REGISTRATION)
-                .initiatingPersona(initiatingPersona)
-                .build();
+        Flow flow;
+        if (Flow.isCredentialFlow(flowName)) {
+            flow = new Flow.CredentialFlowBuilder()
+                    .name(flowName)
+                    .initiatingPersona(initiatingPersona)
+                    .credentialType(Flow.CredentialType.PASSWORD)
+                    .build();
+        } else {
+            flow = new Flow.Builder()
+                    .name(flowName)
+                    .initiatingPersona(initiatingPersona)
+                    .build();
+        }
 
         IdentityContext.getThreadLocalIdentityContext().enterFlow(flow);
+    }
+
+    private void publishPostAddNewPasswordEvent(FlowUser flowUser, String userStoreDomainName,
+                                                FlowExecutionContext context) {
+
+        User user = new User();
+        user.setUserName(UserCoreUtil.removeDomainFromName(flowUser.getUsername()));
+        user.setTenantDomain(context.getTenantDomain());
+        user.setUserStoreDomain(userStoreDomainName);
+
+        HashMap<String, Object> properties = new HashMap<>();
+        properties.put(IdentityEventConstants.EventProperty.USER, user);
+        properties.put(IdentityEventConstants.EventProperty.USER_NAME, user.getUserName());
+        properties.put(IdentityEventConstants.EventProperty.TENANT_DOMAIN, user.getTenantDomain());
+        properties.put(IdentityEventConstants.EventProperty.USER_STORE_DOMAIN, user.getUserStoreDomain());
+
+        Event identityMgtEvent = new Event(IdentityEventConstants.Event.POST_ADD_NEW_PASSWORD, properties);
+        try {
+            IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService().handleEvent(identityMgtEvent);
+        } catch (IdentityEventException e) {
+            LOG.error("Error while publishing event: " + IdentityEventConstants.Event.POST_ADD_NEW_PASSWORD +
+                    " in the flow: " + context.getContextIdentifier(), e);
+        }
     }
 
     private void handlePrePasswordUpdate(User user, String recoveryScenario, String confirmationCode)

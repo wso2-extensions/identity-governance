@@ -50,6 +50,7 @@ import org.wso2.carbon.identity.claim.metadata.mgt.model.LocalClaim;
 import org.wso2.carbon.identity.claim.metadata.mgt.util.ClaimConstants;
 import org.wso2.carbon.identity.common.testng.WithCarbonHome;
 import org.wso2.carbon.identity.core.context.IdentityContext;
+import org.wso2.carbon.identity.core.context.model.Flow;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.event.IdentityEventConstants;
@@ -1670,6 +1671,70 @@ public class UserProvisioningExecutorTest {
     }
 
     @Test
+    public void testExecuteProfileUpdateWithPasswordUpdatesPassword() throws Exception {
+
+        FlowExecutionContext context = buildContextWithUpdatedClaim(PROFILE_UPDATE.getType(), GIVEN_NAME_CLAIM, "John");
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        setupPreUpdateProfileActionMocks(false);
+        IdentityEventService identityEventService =
+                IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService();
+
+        IdentityContext identityContext = mock(IdentityContext.class);
+        when(identityContext.getCurrentFlow()).thenReturn(new Flow.Builder()
+                .name(Flow.Name.PROFILE_UPDATE)
+                .initiatingPersona(Flow.InitiatingPersona.USER)
+                .build());
+
+        try (MockedStatic<IdentityContext> mockedIdentityContext = mockStatic(IdentityContext.class)) {
+            mockedIdentityContext.when(IdentityContext::getThreadLocalIdentityContext).thenReturn(identityContext);
+
+            ExecutorResponse response = executor.execute(context);
+
+            assertEquals(response.getResult(), STATUS_COMPLETE);
+            verify(userStoreManager).updateCredentialByAdmin(eq(USERNAME), any(char[].class));
+            verify(userStoreManager).setUserClaimValues(
+                    eq(PRIMARY_DOMAIN + UserCoreConstants.DOMAIN_SEPARATOR + USERNAME),
+                    eq(Collections.singletonMap(GIVEN_NAME_CLAIM, "John")), isNull());
+
+            ArgumentCaptor<Flow> flowCaptor = ArgumentCaptor.forClass(Flow.class);
+            verify(identityContext).enterFlow(flowCaptor.capture());
+            assertEquals(flowCaptor.getValue().getName(), Flow.Name.CREDENTIAL_UPDATE);
+            assertEquals(flowCaptor.getValue().getInitiatingPersona(), Flow.InitiatingPersona.USER);
+            assertEquals(flowCaptor.getValue().getCredentialType(), Flow.CredentialType.PASSWORD);
+            verify(identityContext).exitFlow();
+
+            ArgumentCaptor<Event> eventCaptor = ArgumentCaptor.forClass(Event.class);
+            verify(identityEventService).handleEvent(eventCaptor.capture());
+            Event event = eventCaptor.getValue();
+            assertEquals(event.getEventName(), IdentityEventConstants.Event.POST_ADD_NEW_PASSWORD);
+            assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.USER_NAME), USERNAME);
+            assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.USER_STORE_DOMAIN),
+                    PRIMARY_DOMAIN);
+            assertEquals(event.getEventProperties().get(IdentityEventConstants.EventProperty.TENANT_DOMAIN),
+                    TENANT_DOMAIN);
+        }
+    }
+
+    @Test
+    public void testExecuteProfileUpdateWithoutPasswordSkipsPasswordUpdate() throws Exception {
+
+        FlowExecutionContext context = buildContextWithUpdatedClaim(PROFILE_UPDATE.getType(), GIVEN_NAME_CLAIM, "John");
+        context.getFlowUser().getUserCredentials().clear();
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        setupPreUpdateProfileActionMocks(false);
+        IdentityEventService identityEventService =
+                IdentityRecoveryServiceDataHolder.getInstance().getIdentityEventService();
+
+        ExecutorResponse response = executor.execute(context);
+
+        assertEquals(response.getResult(), STATUS_COMPLETE);
+        verify(userStoreManager, never()).updateCredentialByAdmin(anyString(), any());
+        verify(identityEventService, never()).handleEvent(any(Event.class));
+        verify(userStoreManager).setUserClaimValues(eq(PRIMARY_DOMAIN + UserCoreConstants.DOMAIN_SEPARATOR + USERNAME),
+                eq(Collections.singletonMap(GIVEN_NAME_CLAIM, "John")), isNull());
+    }
+
+    @Test
     public void testExecuteProfileUpdateSavesOtpVerifiedEmailAsVerified() throws Exception {
 
         Map<String, String> updatedClaims = new HashMap<>();
@@ -1777,6 +1842,7 @@ public class UserProvisioningExecutorTest {
         updatedClaims.put(GIVEN_NAME_CLAIM, "John");
         updatedClaims.put(lastNameClaim, "Doe");
         FlowExecutionContext context = buildContextWithUpdatedClaims(PROFILE_UPDATE.getType(), updatedClaims);
+        context.getFlowUser().getUserCredentials().clear();
         AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
         setupPreUpdateProfileActionMocks(false);
         IdentityEventService identityEventService = mock(IdentityEventService.class);
@@ -1809,6 +1875,7 @@ public class UserProvisioningExecutorTest {
         updatedClaims.put(EMAIL_VERIFIED_CLAIM, "true");
         updatedClaims.put(VERIFIED_EMAIL_ADDRESSES_CLAIM, "new@example.com");
         FlowExecutionContext context = buildContextWithUpdatedClaims(PROFILE_UPDATE.getType(), updatedClaims);
+        context.getFlowUser().getUserCredentials().clear();
         AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
         setupPreUpdateProfileActionMocks(false);
         IdentityEventService identityEventService = mock(IdentityEventService.class);
@@ -1837,6 +1904,7 @@ public class UserProvisioningExecutorTest {
     public void testExecuteProfileUpdateWithUnchangedClaimsSkipsProfileUpdateEvent() throws Exception {
 
         FlowExecutionContext context = buildContextWithUpdatedClaim(PROFILE_UPDATE.getType(), GIVEN_NAME_CLAIM, "John");
+        context.getFlowUser().getUserCredentials().clear();
         AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
         setupPreUpdateProfileActionMocks(false);
         IdentityEventService identityEventService = mock(IdentityEventService.class);
