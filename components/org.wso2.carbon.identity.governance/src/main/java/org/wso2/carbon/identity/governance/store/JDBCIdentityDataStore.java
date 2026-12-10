@@ -24,14 +24,20 @@ import org.apache.commons.logging.LogFactory;
 import org.wso2.carbon.identity.base.IdentityException;
 import org.wso2.carbon.identity.core.util.IdentityDatabaseUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
+import org.wso2.carbon.identity.governance.internal.IdentityMgtServiceDataHolder;
 import org.wso2.carbon.identity.governance.model.UserIdentityClaim;
 import org.wso2.carbon.user.api.UserStoreException;
 import org.wso2.carbon.user.api.UserStoreManager;
+import org.wso2.carbon.user.core.NotImplementedException;
 import org.wso2.carbon.user.core.UserCoreConstants;
+import org.wso2.carbon.user.core.UserRealm;
+import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
 import org.wso2.carbon.user.core.model.Condition;
+import org.wso2.carbon.user.core.model.ExpressionAttribute;
 import org.wso2.carbon.user.core.model.ExpressionCondition;
 import org.wso2.carbon.user.core.model.ExpressionOperation;
 import org.wso2.carbon.user.core.model.SqlBuilder;
+import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.util.UserCoreUtil;
 import org.wso2.carbon.utils.dbcreator.DatabaseCreator;
 import org.wso2.carbon.utils.multitenancy.MultitenantConstants;
@@ -819,10 +825,35 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                                                       String domain) throws IdentityException {
 
         try {
-            // Construct domain-aware filter.
-            String filter = domain + UserCoreConstants.DOMAIN_SEPARATOR + "*";
+            /*
+             * listUsers(filter, -1) returns at most MaxUserNameListLength users, so NE filtering would drop every user
+             * beyond that limit. The conditional user listing with an Integer.MAX_VALUE limit is not capped by it in a
+             * JDBC user store. It must run on the realm's user store manager, as only that one resolves the domain.
+             */
+            AbstractUserStoreManager realmUserStoreManager = getRealmUserStoreManager(userStoreManager.getTenantId());
+            if (realmUserStoreManager != null) {
+                ExpressionCondition expressionCondition = new ExpressionCondition(ExpressionOperation.SW.toString(),
+                        ExpressionAttribute.USERNAME.toString(), "");
+                try {
+                    String[] users = realmUserStoreManager.getUserList(expressionCondition, domain,
+                            UserCoreConstants.DEFAULT_PROFILE, Integer.MAX_VALUE, 0, null, null);
+                    if (users != null && users.length > 0) {
+                        // The conditional user listing returns usernames without the domain.
+                        List<String> usernames = new ArrayList<>(users.length);
+                        for (String user : users) {
+                            usernames.add(UserCoreUtil.addDomainToName(user, domain));
+                        }
+                        return usernames;
+                    }
+                } catch (NotImplementedException e) {
+                    if (log.isDebugEnabled()) {
+                        log.debug("Conditional user listing is not supported in the user store domain: " + domain, e);
+                    }
+                }
+            }
 
-            // Get users with domain filter - already returns domain-qualified usernames.
+            // Fall back to the domain filter, which already returns domain-qualified usernames.
+            String filter = domain + UserCoreConstants.DOMAIN_SEPARATOR + "*";
             String[] users = userStoreManager.listUsers(filter, -1);
 
             return users != null ? Arrays.asList(users) : new ArrayList<>();
@@ -830,6 +861,25 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
         } catch (org.wso2.carbon.user.core.UserStoreException e) {
             throw new IdentityException("Error occurred while retrieving users from User Store.", e);
         }
+    }
+
+    private AbstractUserStoreManager getRealmUserStoreManager(int tenantId)
+            throws org.wso2.carbon.user.core.UserStoreException {
+
+        RealmService realmService = IdentityMgtServiceDataHolder.getInstance().getRealmService();
+        if (realmService == null) {
+            return null;
+        }
+        try {
+            UserRealm userRealm = (UserRealm) realmService.getTenantUserRealm(tenantId);
+            if (userRealm != null && userRealm.getUserStoreManager() instanceof AbstractUserStoreManager) {
+                return (AbstractUserStoreManager) userRealm.getUserStoreManager();
+            }
+        } catch (UserStoreException e) {
+            throw new org.wso2.carbon.user.core.UserStoreException("Error occurred while retrieving the user realm " +
+                    "of tenant: " + tenantId, e);
+        }
+        return null;
     }
 
     /**
