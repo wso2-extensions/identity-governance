@@ -97,6 +97,7 @@ public class JDBCIdentityDataStoreTest {
     private JDBCIdentityDataStore jdbcIdentityDataStore;
     private RealmConfiguration realmConfiguration;
     private AbstractUserStoreManager realmUserStoreManager;
+    private RealmService defaultRealmService;
 
     @BeforeClass
     public static void setUpClass() throws Exception {
@@ -146,7 +147,7 @@ public class JDBCIdentityDataStoreTest {
                 .thenReturn(TENANT_ID);
     }
 
-    private void setupCarbonContextMocks() {
+    private void setupCarbonContextMocks() throws Exception {
 
         UserRealm userRealm = mock(UserRealm.class);
         userStoreManager = mock(UserStoreManager.class);
@@ -158,6 +159,11 @@ public class JDBCIdentityDataStoreTest {
         mockedCarbonContext.when(userRealm::getUserStoreManager).thenReturn(userStoreManager);
         mockedCarbonContext.when(() ->
                 userStoreManager.getSecondaryUserStoreManager(anyString())).thenReturn(userStoreManager);
+
+        RealmService realmService = mock(RealmService.class);
+        when(realmService.getTenantUserRealm(anyInt())).thenReturn(userRealm);
+        defaultRealmService = IdentityMgtServiceDataHolder.getInstance().getRealmService();
+        IdentityMgtServiceDataHolder.getInstance().setRealmService(realmService);
     }
 
     private void setupIdentityUtilMocks() {
@@ -206,6 +212,7 @@ public class JDBCIdentityDataStoreTest {
         mockedIdentityUtil.close();
         mockedUserCoreUtil.close();
         mockedDatabaseCreator.close();
+        IdentityMgtServiceDataHolder.getInstance().setRealmService(defaultRealmService);
     }
 
     @AfterClass

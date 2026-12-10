@@ -30,14 +30,12 @@ import org.wso2.carbon.user.api.UserStoreException;
 import org.wso2.carbon.user.api.UserStoreManager;
 import org.wso2.carbon.user.core.NotImplementedException;
 import org.wso2.carbon.user.core.UserCoreConstants;
-import org.wso2.carbon.user.core.UserRealm;
 import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
 import org.wso2.carbon.user.core.model.Condition;
 import org.wso2.carbon.user.core.model.ExpressionAttribute;
 import org.wso2.carbon.user.core.model.ExpressionCondition;
 import org.wso2.carbon.user.core.model.ExpressionOperation;
 import org.wso2.carbon.user.core.model.SqlBuilder;
-import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.util.UserCoreUtil;
 import org.wso2.carbon.utils.dbcreator.DatabaseCreator;
 import org.wso2.carbon.utils.multitenancy.MultitenantConstants;
@@ -826,13 +824,15 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                                                       String domain) throws IdentityException {
 
         try {
-            AbstractUserStoreManager realmUserStoreManager = getRealmUserStoreManager(userStoreManager.getTenantId());
-            if (realmUserStoreManager != null) {
+            UserStoreManager realmUserStoreManager = IdentityMgtServiceDataHolder.getInstance().getRealmService()
+                    .getTenantUserRealm(userStoreManager.getTenantId()).getUserStoreManager();
+            if (realmUserStoreManager instanceof AbstractUserStoreManager) {
                 ExpressionCondition expressionCondition = new ExpressionCondition(ExpressionOperation.SW.toString(),
                         ExpressionAttribute.USERNAME.toString(), "");
                 try {
-                    String[] users = realmUserStoreManager.getUserList(expressionCondition, domain,
-                            UserCoreConstants.DEFAULT_PROFILE, Integer.MAX_VALUE, 0, null, null);
+                    String[] users = ((AbstractUserStoreManager) realmUserStoreManager).getUserList(
+                            expressionCondition, domain, UserCoreConstants.DEFAULT_PROFILE, Integer.MAX_VALUE, 0,
+                            null, null);
                     if (users != null && users.length > 0) {
                         return Arrays.asList(users);
                     }
@@ -848,28 +848,9 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
 
             return users != null ? Arrays.asList(users) : new ArrayList<>();
 
-        } catch (org.wso2.carbon.user.core.UserStoreException e) {
+        } catch (UserStoreException e) {
             throw new IdentityException("Error occurred while retrieving users from User Store.", e);
         }
-    }
-
-    private AbstractUserStoreManager getRealmUserStoreManager(int tenantId)
-            throws org.wso2.carbon.user.core.UserStoreException {
-
-        RealmService realmService = IdentityMgtServiceDataHolder.getInstance().getRealmService();
-        if (realmService == null) {
-            return null;
-        }
-        try {
-            UserRealm userRealm = (UserRealm) realmService.getTenantUserRealm(tenantId);
-            if (userRealm != null && userRealm.getUserStoreManager() instanceof AbstractUserStoreManager) {
-                return (AbstractUserStoreManager) userRealm.getUserStoreManager();
-            }
-        } catch (UserStoreException e) {
-            throw new org.wso2.carbon.user.core.UserStoreException("Error occurred while retrieving the user realm " +
-                    "of tenant: " + tenantId, e);
-        }
-        return null;
     }
 
     /**
