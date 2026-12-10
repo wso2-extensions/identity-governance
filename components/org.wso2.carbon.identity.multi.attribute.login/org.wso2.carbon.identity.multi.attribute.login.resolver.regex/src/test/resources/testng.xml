@@ -24,6 +24,7 @@
         <parameter name="log-level" value="info"/>
         <classes>
             <class name="org.wso2.carbon.identity.multi.attribute.login.resolver.regex.RegexResolverTest" />
+            <class name="org.wso2.carbon.identity.multi.attribute.login.resolver.regex.RegexResolverExcludedUserStoresTest" />
             <class name="org.wso2.carbon.identity.multi.attribute.login.resolver.regex.internal.RegexResolverServiceComponentTest" />
         </classes>
     </test>

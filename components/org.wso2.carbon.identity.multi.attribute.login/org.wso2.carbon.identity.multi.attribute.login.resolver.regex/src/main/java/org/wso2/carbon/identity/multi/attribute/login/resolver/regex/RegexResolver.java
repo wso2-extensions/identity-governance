@@ -23,6 +23,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.osgi.annotation.bundle.Capability;
 import org.wso2.carbon.CarbonConstants;
+import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.multi.attribute.login.mgt.MultiAttributeLoginResolver;
 import org.wso2.carbon.identity.multi.attribute.login.mgt.ResolvedUserResult;
 import org.wso2.carbon.identity.multi.attribute.login.resolver.regex.utils.UserResolverUtil;
@@ -66,6 +67,7 @@ import java.util.stream.Collectors;
 public class RegexResolver implements MultiAttributeLoginResolver {
 
     private static final Log log = LogFactory.getLog(RegexResolver.class);
+    static final String EXCLUDED_USER_STORES_CONFIG = "MultiAttributeLogin.ExcludedUserstores.Userstore";
 
     @Override
     public ResolvedUserResult resolveUser(String loginAttribute, List<String> allowedAttributes, String tenantDomain) {
@@ -101,6 +103,7 @@ public class RegexResolver implements MultiAttributeLoginResolver {
                                                ResolvedUserResult resolvedUserResult, boolean allowDuplicateUsernames)
             throws UserStoreException {
 
+        List<String> excludedUserStores = IdentityUtil.getPropertyAsList(EXCLUDED_USER_STORES_CONFIG);
         Set<String> uniqueUserIds = new HashSet<>();
         Map<String, List<User>> distinctUsers = new HashMap<>();
         List<String> userStorePreferenceOrder  = getUserStorePreferenceOrder();
@@ -117,7 +120,8 @@ public class RegexResolver implements MultiAttributeLoginResolver {
             String domainSeparateAttribute = UserCoreUtil.removeDomainFromName(loginAttribute);
 
             if (pattern.matcher(domainSeparateAttribute).matches()) {
-                List<User> userList = getUserList(claimURI, loginAttribute, userStorePreferenceOrder, userStoreManager);
+                List<User> userList = getUserList(claimURI, loginAttribute, userStorePreferenceOrder, userStoreManager,
+                        excludedUserStores);
 
                 if (userList.isEmpty()) {
                     continue;
@@ -166,7 +170,7 @@ public class RegexResolver implements MultiAttributeLoginResolver {
         if (allowedAttributes.contains(UserCoreClaimConstants.USERNAME_CLAIM_URI)
                 && StringUtils.isBlank(usernameClaim.getRegEx())) {
             List<User> userList = getUserList(UserCoreClaimConstants.USERNAME_CLAIM_URI, loginAttribute,
-                    userStorePreferenceOrder, userStoreManager);
+                    userStorePreferenceOrder, userStoreManager, excludedUserStores);
             if (!userList.isEmpty()) {
                 List<User> allowedDistinctUsersForClaim = userList.stream()
                         .filter(user -> uniqueUserIds.add(user.getUserID()))
@@ -194,6 +198,23 @@ public class RegexResolver implements MultiAttributeLoginResolver {
             resolvedUserResult.setErrorMessage("Found multiple users for " + allowedAttributes +
                     " to value " + loginAttribute);
         }
+    }
+
+    /**
+     * Get the user list for the claim, without the users of the excluded user stores.
+     */
+    private List<User> getUserList(String claimURI, String loginAttribute, List<String> userStorePreferenceOrder,
+                                   UniqueIDUserStoreManager userStoreManager, List<String> excludedUserStores)
+            throws org.wso2.carbon.user.core.UserStoreException {
+
+        List<User> userList = getUserList(claimURI, loginAttribute, userStorePreferenceOrder, userStoreManager);
+        if (excludedUserStores.isEmpty()) {
+            return userList;
+        }
+        return userList.stream()
+                .filter(user -> excludedUserStores.stream()
+                        .noneMatch(domain -> domain.equalsIgnoreCase(user.getUserStoreDomain())))
+                .collect(Collectors.toList());
     }
 
     /**
