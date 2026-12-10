@@ -1325,7 +1325,12 @@ public class NotificationPasswordRecoveryManager {
     public User getValidatedUser(String code, String recoveryStep) throws IdentityRecoveryException {
 
         if (StringUtils.isBlank(code)) {
-            throw Utils.handleClientException(IdentityRecoveryConstants.ErrorMessages.ERROR_CODE_INVALID_CODE, null);
+            /*
+             * When the code is null, the error message would be "Invalid Code 'null'", while the
+             * blank string case will still return "Invalid Code '%s'" for backward compatibility.
+             */
+            throw Utils.handleClientException(IdentityRecoveryConstants.ErrorMessages.ERROR_CODE_INVALID_CODE,
+                    String.valueOf(code));
         }
         UserRecoveryDataStore userRecoveryDataStore = JDBCRecoveryDataStore.getInstance();
         UserRecoveryData userRecoveryData;

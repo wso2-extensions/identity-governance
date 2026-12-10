@@ -324,14 +324,14 @@ public class NotificationPasswordRecoveryManagerTest {
     public Object[][] blankConfirmationCodes() {
 
         return new Object[][]{
-                {null},
-                {""},
-                {"  "}
+                {null, "Invalid Code 'null'."},
+                {"", "Invalid Code '%s'."},
+                {"  ", "Invalid Code '%s'."}
         };
     }
 
     @Test(dataProvider = "blankConfirmationCodes")
-    public void testGetValidatedUserWithBlankCode(String code) throws Exception {
+    public void testGetValidatedUserWithBlankCode(String code, String expectedMessage) throws Exception {
 
         NotificationPasswordRecoveryManager manager = NotificationPasswordRecoveryManager.getInstance();
 
@@ -344,6 +344,7 @@ public class NotificationPasswordRecoveryManagerTest {
             } catch (IdentityRecoveryClientException e) {
                 assertEquals(e.getErrorCode(),
                         IdentityRecoveryConstants.ErrorMessages.ERROR_CODE_INVALID_CODE.getCode());
+                assertEquals(e.getMessage(), expectedMessage);
             }
             Mockito.verifyNoInteractions(userRecoveryDataStore);
         }
