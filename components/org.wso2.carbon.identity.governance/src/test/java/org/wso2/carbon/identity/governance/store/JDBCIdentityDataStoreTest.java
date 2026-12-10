@@ -176,6 +176,7 @@ public class JDBCIdentityDataStoreTest {
         mockedUserCoreUtil
                 .when(() -> UserCoreUtil.getDomainName(realmConfiguration))
                 .thenReturn("DEFAULT");
+        mockedUserCoreUtil.when(() -> UserCoreUtil.addDomainToName(any(), any())).thenCallRealMethod();
         
         // All the available users in the user store.
         String[] allUsernames = {
@@ -545,8 +546,6 @@ public class JDBCIdentityDataStoreTest {
 
         when(userStoreManager.listUsers(anyString(), any(Integer.class)))
                 .thenReturn(usernames.subList(0, MAX_USER_LIST_LENGTH).toArray(new String[0]));
-        mockedUserCoreUtil.when(() -> UserCoreUtil.addDomainToName(anyString(), anyString()))
-                .thenAnswer(invocation -> invocation.getArgument(1) + "/" + invocation.getArgument(0));
 
         // The user store returns usernames without the domain.
         String[] usernamesWithoutDomain = usernames.stream()

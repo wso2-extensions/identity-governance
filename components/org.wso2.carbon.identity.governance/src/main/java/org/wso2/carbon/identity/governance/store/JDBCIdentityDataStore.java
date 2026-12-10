@@ -403,6 +403,7 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
          */
         Set<String> usersWithClaimValueSet = new HashSet<>(usersWithClaimValue);
         return allUsers.stream()
+                .map(user -> UserCoreUtil.addDomainToName(user, userStoreDomain))
                 .filter(user -> !usersWithClaimValueSet.contains(user))
                 .collect(Collectors.toList());
     }
@@ -825,11 +826,6 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                                                       String domain) throws IdentityException {
 
         try {
-            /*
-             * listUsers(filter, -1) returns at most MaxUserNameListLength users, so NE filtering would drop every user
-             * beyond that limit. The conditional user listing with an Integer.MAX_VALUE limit is not capped by it in a
-             * JDBC user store. It must run on the realm's user store manager, as only that one resolves the domain.
-             */
             AbstractUserStoreManager realmUserStoreManager = getRealmUserStoreManager(userStoreManager.getTenantId());
             if (realmUserStoreManager != null) {
                 ExpressionCondition expressionCondition = new ExpressionCondition(ExpressionOperation.SW.toString(),
@@ -838,12 +834,7 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                     String[] users = realmUserStoreManager.getUserList(expressionCondition, domain,
                             UserCoreConstants.DEFAULT_PROFILE, Integer.MAX_VALUE, 0, null, null);
                     if (users != null && users.length > 0) {
-                        // The conditional user listing returns usernames without the domain.
-                        List<String> usernames = new ArrayList<>(users.length);
-                        for (String user : users) {
-                            usernames.add(UserCoreUtil.addDomainToName(user, domain));
-                        }
-                        return usernames;
+                        return Arrays.asList(users);
                     }
                 } catch (NotImplementedException e) {
                     if (log.isDebugEnabled()) {
@@ -852,7 +843,6 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                 }
             }
 
-            // Fall back to the domain filter, which already returns domain-qualified usernames.
             String filter = domain + UserCoreConstants.DOMAIN_SEPARATOR + "*";
             String[] users = userStoreManager.listUsers(filter, -1);
 
@@ -1039,6 +1029,7 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
         // From the initial filtered user names, exclude users who match the NOT_EQUAL conditions' values.
         Set<String> equalConditionsSet = new HashSet<>(equalConditionsFilteredUserNames);
         filteredUserNames = filteredUserNames.stream()
+                .map(user -> UserCoreUtil.addDomainToName(user, domain))
                 .filter(user -> !equalConditionsSet.contains(user))
                 .collect(Collectors.toList());
 
