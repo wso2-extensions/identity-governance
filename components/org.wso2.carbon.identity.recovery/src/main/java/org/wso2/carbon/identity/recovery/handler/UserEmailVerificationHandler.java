@@ -141,11 +141,17 @@ public class UserEmailVerificationHandler extends AbstractEventHandler {
                         sendNotificationToExistingEmailOnEmailUpdate(
                                 user, userStoreManager, claims.get(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM),
                                 IdentityRecoveryConstants.NOTIFICATION_TYPE_NOTIFY_EMAIL_UPDATE_WITHOUT_VERIFICATION);
-                        // A primary email set without verification must not keep the old address's status.
+                        // The verified status belongs to the primary email, so it does not carry over to a
+                        // new address: an address already in the verified list is verified, any other is not.
+                        String emailAddress = claims.get(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM);
                         if (!claims.containsKey(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM) &&
-                                !StringUtils.equalsIgnoreCase(claims.get(IdentityRecoveryConstants
-                                        .EMAIL_ADDRESS_CLAIM), getEmailClaimValue(user, userStoreManager))) {
-                            claims.put(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM, Boolean.FALSE.toString());
+                                !StringUtils.equalsIgnoreCase(emailAddress, getEmailClaimValue(user,
+                                        userStoreManager))) {
+                            claims.put(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM,
+                                    StringUtils.isBlank(emailAddress) ? StringUtils.EMPTY : String.valueOf(
+                                            Utils.getMultiValuedClaim(userStoreManager, user,
+                                                    IdentityRecoveryConstants.VERIFIED_EMAIL_ADDRESSES_CLAIM)
+                                                    .contains(emailAddress)));
                         }
                     }
                     invalidatePendingEmailVerification(user, userStoreManager, claims);

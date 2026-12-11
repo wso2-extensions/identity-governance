@@ -135,13 +135,19 @@ public class MobileNumberVerificationHandler extends AbstractEventHandler {
                     claims.containsKey(IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM)) {
                 invalidatePendingMobileVerification(user, userStoreManager, claims);
             }
-            // A primary mobile number set without verification must not keep the old number's status.
+            // The verified status belongs to the primary mobile number, so it does not carry over to a new
+            // number: a number already in the verified list is verified, any other is not.
+            String mobileNumber = claims.get(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM);
             if (IdentityEventConstants.Event.PRE_SET_USER_CLAIMS.equals(eventName) &&
                     claims.containsKey(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM) &&
                     !claims.containsKey(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM) &&
-                    !StringUtils.equals(claims.get(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM), Utils.getUserClaim(
-                            userStoreManager, user, IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM))) {
-                claims.put(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM, Boolean.FALSE.toString());
+                    !StringUtils.equals(mobileNumber, Utils.getUserClaim(userStoreManager, user,
+                            IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM))) {
+                claims.put(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM,
+                        StringUtils.isBlank(mobileNumber) ? StringUtils.EMPTY : String.valueOf(
+                                Utils.getMultiValuedClaim(userStoreManager, user,
+                                        IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM)
+                                        .contains(mobileNumber)));
             }
             claims.remove(IdentityRecoveryConstants.VERIFY_MOBILE_CLAIM);
             claims.remove(IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM);
