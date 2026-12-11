@@ -135,6 +135,14 @@ public class MobileNumberVerificationHandler extends AbstractEventHandler {
                     claims.containsKey(IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM)) {
                 invalidatePendingMobileVerification(user, userStoreManager, claims);
             }
+            // A primary mobile number set without verification must not keep the old number's status.
+            if (IdentityEventConstants.Event.PRE_SET_USER_CLAIMS.equals(eventName) &&
+                    claims.containsKey(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM) &&
+                    !claims.containsKey(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM) &&
+                    !StringUtils.equals(claims.get(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM), Utils.getUserClaim(
+                            userStoreManager, user, IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM))) {
+                claims.put(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM, Boolean.FALSE.toString());
+            }
             claims.remove(IdentityRecoveryConstants.VERIFY_MOBILE_CLAIM);
             claims.remove(IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM);
             return;

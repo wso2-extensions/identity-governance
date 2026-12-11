@@ -824,7 +824,7 @@ public class UserEmailVerificationHandlerTest {
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.EMAIL_ADDRESS_PENDING_VALUE_CLAIM));
         Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM), NEW_EMAIL);
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.VERIFY_EMAIL_CLIAM));
-        Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM));
+        Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM), Boolean.FALSE.toString());
     }
 
     @Test
@@ -900,6 +900,30 @@ public class UserEmailVerificationHandlerTest {
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM));
         Assert.assertNotEquals(userClaims.get(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM),
                 Boolean.TRUE.toString());
+    }
+
+    @DataProvider(name = "emailUpdateWithoutVerificationData")
+    public Object[][] emailUpdateWithoutVerificationData() {
+
+        return new Object[][]{
+                // {email in the request, expected emailVerified}
+                {NEW_EMAIL, Boolean.FALSE.toString()},
+                {EXISTING_EMAIL_1, null}
+        };
+    }
+
+    @Test(dataProvider = "emailUpdateWithoutVerificationData",
+            description = "Verification on update disabled: a new primary email resets 'emailVerified'.")
+    public void testHandleEventPreSetUserClaimsVerificationDisabledResetsEmailVerifiedClaim(
+            String newEmail, String expected) throws IdentityEventException, UserStoreException {
+
+        Event event = createEvent(IdentityEventConstants.Event.PRE_SET_USER_CLAIMS, null, null, null, newEmail);
+        mockUtilMethods(false, false, false);
+        mockPrimaryEmail(EXISTING_EMAIL_1);
+
+        userEmailVerificationHandler.handleEvent(event);
+        Assert.assertEquals(getUserClaimsFromEvent(event).get(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM),
+                expected);
     }
 
     private void mockExistingEmailAddressesList(List<String> existingEmails) {
