@@ -30,16 +30,21 @@ import org.wso2.carbon.context.CarbonContext;
 import org.wso2.carbon.identity.core.util.IdentityDatabaseUtil;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
+import org.wso2.carbon.identity.governance.internal.IdentityMgtServiceDataHolder;
 import org.wso2.carbon.identity.governance.service.IdentityDataStoreService;
 import org.wso2.carbon.identity.governance.service.IdentityDataStoreServiceImpl;
 import org.wso2.carbon.identity.governance.store.Utils.TestUtils;
 import org.wso2.carbon.user.api.RealmConfiguration;
+import org.wso2.carbon.user.core.NotImplementedException;
 import org.wso2.carbon.user.core.UserRealm;
 import org.wso2.carbon.user.core.UserStoreException;
 import org.wso2.carbon.user.core.UserStoreManager;
+import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
+import org.wso2.carbon.user.core.model.Condition;
 import org.wso2.carbon.user.core.model.ExpressionCondition;
 import org.wso2.carbon.user.core.model.ExpressionOperation;
 import org.wso2.carbon.user.core.model.SqlBuilder;
+import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.util.UserCoreUtil;
 import org.wso2.carbon.utils.dbcreator.DatabaseCreator;
 
@@ -50,10 +55,14 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertEquals;
@@ -73,6 +82,8 @@ public class JDBCIdentityDataStoreTest {
     private static final String ACCOUNT_STATE_CLAIM_VALUE = "DISABLED";
     private static final String EMAIL_VERIFIED_CLAIM = "http://wso2.org/claims/identity/emailVerified";
     private static final String USER_6_USERNAME = "DEFAULT/sampleUser6@xmail.com";
+    private static final int MAX_USER_LIST_LENGTH = 100;
+    private static final int USERS_BEYOND_MAX_USER_LIST_LENGTH = 150;
 
     private MockedStatic<IdentityDatabaseUtil> mockedIdentityDatabaseUtils;
     private MockedStatic<IdentityTenantUtil> mockedIdentityTenantUtil;
@@ -85,6 +96,8 @@ public class JDBCIdentityDataStoreTest {
     IdentityDataStoreService identityDataStoreService;
     private JDBCIdentityDataStore jdbcIdentityDataStore;
     private RealmConfiguration realmConfiguration;
+    private AbstractUserStoreManager realmUserStoreManager;
+    private RealmService defaultRealmService;
 
     @BeforeClass
     public static void setUpClass() throws Exception {
@@ -134,7 +147,7 @@ public class JDBCIdentityDataStoreTest {
                 .thenReturn(TENANT_ID);
     }
 
-    private void setupCarbonContextMocks() {
+    private void setupCarbonContextMocks() throws Exception {
 
         UserRealm userRealm = mock(UserRealm.class);
         userStoreManager = mock(UserStoreManager.class);
@@ -146,6 +159,11 @@ public class JDBCIdentityDataStoreTest {
         mockedCarbonContext.when(userRealm::getUserStoreManager).thenReturn(userStoreManager);
         mockedCarbonContext.when(() ->
                 userStoreManager.getSecondaryUserStoreManager(anyString())).thenReturn(userStoreManager);
+
+        RealmService realmService = mock(RealmService.class);
+        when(realmService.getTenantUserRealm(anyInt())).thenReturn(userRealm);
+        defaultRealmService = IdentityMgtServiceDataHolder.getInstance().getRealmService();
+        IdentityMgtServiceDataHolder.getInstance().setRealmService(realmService);
     }
 
     private void setupIdentityUtilMocks() {
@@ -164,6 +182,7 @@ public class JDBCIdentityDataStoreTest {
         mockedUserCoreUtil
                 .when(() -> UserCoreUtil.getDomainName(realmConfiguration))
                 .thenReturn("DEFAULT");
+        mockedUserCoreUtil.when(() -> UserCoreUtil.addDomainToName(any(), any())).thenCallRealMethod();
         
         // All the available users in the user store.
         String[] allUsernames = {
@@ -193,6 +212,7 @@ public class JDBCIdentityDataStoreTest {
         mockedIdentityUtil.close();
         mockedUserCoreUtil.close();
         mockedDatabaseCreator.close();
+        IdentityMgtServiceDataHolder.getInstance().setRealmService(defaultRealmService);
     }
 
     @AfterClass
@@ -432,6 +452,123 @@ public class JDBCIdentityDataStoreTest {
 
         assertFalse(sqlBuilder.getQuery().contains("INTERSECT"),
                 "Query should avoid INTERSECT for duplicate-key claim filters.");
+    }
+
+    @Test(description = "Test NE filtering lists every user of the domain with one conditional listing without a " +
+            "limit.")
+    public void testGetUserNamesByClaimURINotEqualValueBeyondMaxUserListLength() throws Exception {
+
+        List<String> allUsernames = getUsernamesBeyondMaxUserListLength();
+        RealmService previousRealmService = setUpUserStore(allUsernames);
+        try {
+            List<String> result = jdbcIdentityDataStore.getUserNamesByClaimURINotEqualValue(null,
+                    ACCOUNT_STATE_CLAIM_URI, ACCOUNT_STATE_CLAIM_VALUE, userStoreManager);
+
+            // 3 of the users have accountState DISABLED.
+            assertEquals(result.size(), USERS_BEYOND_MAX_USER_LIST_LENGTH - 3);
+            assertTrue(result.contains(allUsernames.get(allUsernames.size() - 1)),
+                    "Result should include users listed after the first MaxUserNameListLength users.");
+            verifyUserStoreOnlyUserIncluded(result);
+            verify(realmUserStoreManager, times(1)).getUserList(any(Condition.class), eq("DEFAULT"), anyString(),
+                    eq(Integer.MAX_VALUE), eq(0), any(), any());
+        } finally {
+            IdentityMgtServiceDataHolder.getInstance().setRealmService(previousRealmService);
+        }
+    }
+
+    @Test(description = "Test paginated NE filtering returns the pages beyond MaxUserNameListLength.")
+    public void testListPaginatedUsersNamesWithNEConditionBeyondMaxUserListLength() throws Exception {
+
+        RealmService previousRealmService = setUpUserStore(getUsernamesBeyondMaxUserListLength());
+        try {
+            List<ExpressionCondition> conditions = Collections.singletonList(new ExpressionCondition(
+                    ExpressionOperation.NE.toString(), ACCOUNT_STATE_CLAIM_URI, ACCOUNT_STATE_CLAIM_VALUE));
+
+            List<String> result = jdbcIdentityDataStore.listPaginatedUsersNames(conditions, new ArrayList<>(),
+                    "DEFAULT", userStoreManager, MAX_USER_LIST_LENGTH, MAX_USER_LIST_LENGTH + 1);
+
+            assertEquals(result.size(), USERS_BEYOND_MAX_USER_LIST_LENGTH - 3 - MAX_USER_LIST_LENGTH,
+                    "The second page should hold the users beyond MaxUserNameListLength.");
+        } finally {
+            IdentityMgtServiceDataHolder.getInstance().setRealmService(previousRealmService);
+        }
+    }
+
+    @Test(description = "Test NE filtering falls back to listUsers when the conditional listing returns no users.")
+    public void testGetUserNamesByClaimURINotEqualValueWithoutConditionalListing() throws Exception {
+
+        RealmService previousRealmService = setUpUserStore(getUsernamesBeyondMaxUserListLength());
+        try {
+            when(realmUserStoreManager.getUserList(any(Condition.class), anyString(), anyString(), anyInt(),
+                    anyInt(), any(), any())).thenReturn(new String[0]);
+
+            List<String> result = jdbcIdentityDataStore.getUserNamesByClaimURINotEqualValue(null,
+                    ACCOUNT_STATE_CLAIM_URI, ACCOUNT_STATE_CLAIM_VALUE, userStoreManager);
+
+            assertEquals(result.size(), MAX_USER_LIST_LENGTH - 3);
+        } finally {
+            IdentityMgtServiceDataHolder.getInstance().setRealmService(previousRealmService);
+        }
+    }
+
+    @Test(description = "Test NE filtering falls back to listUsers when the user store does not implement the " +
+            "conditional listing.")
+    public void testGetUserNamesByClaimURINotEqualValueWhenConditionalListingNotImplemented() throws Exception {
+
+        RealmService previousRealmService = setUpUserStore(getUsernamesBeyondMaxUserListLength());
+        try {
+            when(realmUserStoreManager.getUserList(any(Condition.class), anyString(), anyString(), anyInt(),
+                    anyInt(), any(), any())).thenThrow(new NotImplementedException("Not implemented."));
+
+            List<String> result = jdbcIdentityDataStore.getUserNamesByClaimURINotEqualValue(null,
+                    ACCOUNT_STATE_CLAIM_URI, ACCOUNT_STATE_CLAIM_VALUE, userStoreManager);
+
+            assertEquals(result.size(), MAX_USER_LIST_LENGTH - 3);
+        } finally {
+            IdentityMgtServiceDataHolder.getInstance().setRealmService(previousRealmService);
+        }
+    }
+
+    private List<String> getUsernamesBeyondMaxUserListLength() {
+
+        List<String> usernames = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            usernames.add("DEFAULT/sampleUser" + i + "@xmail.com");
+        }
+        usernames.add(USER_6_USERNAME);
+        for (int i = usernames.size() + 1; i <= USERS_BEYOND_MAX_USER_LIST_LENGTH; i++) {
+            usernames.add("DEFAULT/userStoreOnlyUser" + i + "@xmail.com");
+        }
+        return usernames;
+    }
+
+    /**
+     * Mocks a user store holding the given users. Like the real user store, listUsers(filter, -1) returns only the
+     * first MaxUserNameListLength users, while the realm's conditional listing returns all of them.
+     *
+     * @param usernames Domain-qualified usernames in the user store.
+     * @return The realm service that was set before, to be restored by the caller.
+     */
+    private RealmService setUpUserStore(List<String> usernames) throws Exception {
+
+        when(userStoreManager.listUsers(anyString(), any(Integer.class)))
+                .thenReturn(usernames.subList(0, MAX_USER_LIST_LENGTH).toArray(new String[0]));
+
+        // The user store returns usernames without the domain.
+        String[] usernamesWithoutDomain = usernames.stream()
+                .map(username -> username.substring(username.indexOf('/') + 1)).toArray(String[]::new);
+        realmUserStoreManager = mock(AbstractUserStoreManager.class);
+        when(realmUserStoreManager.getUserList(any(Condition.class), anyString(), anyString(), anyInt(), anyInt(),
+                any(), any())).thenReturn(usernamesWithoutDomain);
+
+        UserRealm userRealm = mock(UserRealm.class);
+        when(userRealm.getUserStoreManager()).thenReturn(realmUserStoreManager);
+        RealmService realmService = mock(RealmService.class);
+        when(realmService.getTenantUserRealm(TENANT_ID)).thenReturn(userRealm);
+
+        RealmService previousRealmService = IdentityMgtServiceDataHolder.getInstance().getRealmService();
+        IdentityMgtServiceDataHolder.getInstance().setRealmService(realmService);
+        return previousRealmService;
     }
 
     private void verifyUserStoreOnlyUserIncluded(List<String> usernames) {

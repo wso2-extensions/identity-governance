@@ -24,11 +24,15 @@ import org.apache.commons.logging.LogFactory;
 import org.wso2.carbon.identity.base.IdentityException;
 import org.wso2.carbon.identity.core.util.IdentityDatabaseUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
+import org.wso2.carbon.identity.governance.internal.IdentityMgtServiceDataHolder;
 import org.wso2.carbon.identity.governance.model.UserIdentityClaim;
 import org.wso2.carbon.user.api.UserStoreException;
 import org.wso2.carbon.user.api.UserStoreManager;
+import org.wso2.carbon.user.core.NotImplementedException;
 import org.wso2.carbon.user.core.UserCoreConstants;
+import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
 import org.wso2.carbon.user.core.model.Condition;
+import org.wso2.carbon.user.core.model.ExpressionAttribute;
 import org.wso2.carbon.user.core.model.ExpressionCondition;
 import org.wso2.carbon.user.core.model.ExpressionOperation;
 import org.wso2.carbon.user.core.model.SqlBuilder;
@@ -397,6 +401,7 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
          */
         Set<String> usersWithClaimValueSet = new HashSet<>(usersWithClaimValue);
         return allUsers.stream()
+                .map(user -> UserCoreUtil.addDomainToName(user, userStoreDomain))
                 .filter(user -> !usersWithClaimValueSet.contains(user))
                 .collect(Collectors.toList());
     }
@@ -819,15 +824,31 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                                                       String domain) throws IdentityException {
 
         try {
-            // Construct domain-aware filter.
+            UserStoreManager realmUserStoreManager = IdentityMgtServiceDataHolder.getInstance().getRealmService()
+                    .getTenantUserRealm(userStoreManager.getTenantId()).getUserStoreManager();
+            if (realmUserStoreManager instanceof AbstractUserStoreManager) {
+                ExpressionCondition expressionCondition = new ExpressionCondition(ExpressionOperation.SW.toString(),
+                        ExpressionAttribute.USERNAME.toString(), "");
+                try {
+                    String[] usernameList = ((AbstractUserStoreManager) realmUserStoreManager).getUserList(
+                            expressionCondition, domain, UserCoreConstants.DEFAULT_PROFILE, Integer.MAX_VALUE, 0,
+                            null, null);
+                    if (usernameList != null && usernameList.length > 0) {
+                        return Arrays.asList(usernameList);
+                    }
+                } catch (NotImplementedException e) {
+                    if (log.isDebugEnabled()) {
+                        log.debug("Conditional user listing is not supported in the user store domain: " + domain, e);
+                    }
+                }
+            }
+
             String filter = domain + UserCoreConstants.DOMAIN_SEPARATOR + "*";
+            String[] usernameList = userStoreManager.listUsers(filter, -1);
 
-            // Get users with domain filter - already returns domain-qualified usernames.
-            String[] users = userStoreManager.listUsers(filter, -1);
+            return usernameList != null ? Arrays.asList(usernameList) : new ArrayList<>();
 
-            return users != null ? Arrays.asList(users) : new ArrayList<>();
-
-        } catch (org.wso2.carbon.user.core.UserStoreException e) {
+        } catch (UserStoreException e) {
             throw new IdentityException("Error occurred while retrieving users from User Store.", e);
         }
     }
@@ -989,6 +1010,7 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
         // From the initial filtered user names, exclude users who match the NOT_EQUAL conditions' values.
         Set<String> equalConditionsSet = new HashSet<>(equalConditionsFilteredUserNames);
         filteredUserNames = filteredUserNames.stream()
+                .map(user -> UserCoreUtil.addDomainToName(user, domain))
                 .filter(user -> !equalConditionsSet.contains(user))
                 .collect(Collectors.toList());
 
