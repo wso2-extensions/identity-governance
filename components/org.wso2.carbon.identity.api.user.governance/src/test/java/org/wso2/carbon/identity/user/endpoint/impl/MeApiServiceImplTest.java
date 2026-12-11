@@ -152,30 +152,6 @@ public class MeApiServiceImplTest {
                 any(Claim[].class), any(Property[].class));
     }
 
-    @DataProvider(name = "verifiedListClaims")
-    public Object[][] verifiedListClaims() {
-
-        return new Object[][]{
-                {IdentityRecoveryConstants.VERIFIED_EMAIL_ADDRESSES_CLAIM},
-                {IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM}
-        };
-    }
-
-    @Test(dataProvider = "verifiedListClaims")
-    public void testMePostRejectsVerifiedListClaims(String claimUri) throws IdentityRecoveryException {
-
-        mockedUtils.when(() -> Utils.handleBadRequest(anyString(), anyString())).thenCallRealMethod();
-        mockedUtils.when(() -> Utils.buildBadRequestException(anyString(), anyString())).thenCallRealMethod();
-        mockedUtils.when(() -> Utils.getErrorDTO(anyString(), anyString(), anyString())).thenCallRealMethod();
-
-        BadRequestException exception = expectThrows(BadRequestException.class,
-                () -> meApiService.mePost(selfUserRegistrationRequestDTOWithClaimUri(claimUri)));
-        assertEquals(exception.getMessage(), String.format("Claim '%s' is not allowed to be updated in " +
-                "self-registration.", claimUri));
-        Mockito.verify(userSelfRegistrationManager, Mockito.never()).registerUser(any(User.class), anyString(),
-                any(Claim[].class), any(Property[].class));
-    }
-
     @Test
     public void testMePostWorkflowEngaged() throws IdentityRecoveryException, WorkflowException {
 

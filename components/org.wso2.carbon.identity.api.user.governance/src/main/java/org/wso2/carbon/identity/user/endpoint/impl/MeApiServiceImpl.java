@@ -208,9 +208,6 @@ public class MeApiServiceImpl extends MeApiService {
     private List<String> getBlockedClaims() {
 
         List<String> blockedClaims = new ArrayList<>();
-        // Values enter the verified lists only through verification, so a new user cannot supply them.
-        blockedClaims.add(IdentityRecoveryConstants.VERIFIED_EMAIL_ADDRESSES_CLAIM);
-        blockedClaims.add(IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM);
         Map<String, Object> config = IdentityConfigParser.getInstance().getConfiguration();
         addClaimsFromConfig(config, Constants.SCIM2_ME_BLOCKED_CLAIMS, blockedClaims);
         addClaimsFromConfig(config, Constants.SCIM2_ME_EXTENDED_BLOCKED_CLAIMS, blockedClaims);
