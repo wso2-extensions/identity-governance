@@ -16,6 +16,8 @@
 
 package org.wso2.carbon.identity.password.history.constants;
 
+import org.wso2.carbon.identity.governance.IdentityMgtConstants;
+
 public class PasswordHistoryConstants {
 
     public static final String PW_HISTORY_ENABLE = "passwordHistory.enable";
@@ -44,8 +46,8 @@ public class PasswordHistoryConstants {
 
     public enum ErrorMessages {
 
-        ERROR_CODE_HISTORY_VIOLATE("22001", "This password has been used in recent history. Please choose a different" +
-                " password"),
+        ERROR_CODE_HISTORY_VIOLATE(IdentityMgtConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE.getCode(),
+                IdentityMgtConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE.getMessage()),
         ERROR_CODE_LOADING_HISTORY_DATA_SOURCE("22002", "Error while loading history data source"),
         ERROR_CODE_VALIDATING_HISTORY("22003", "Error while validating password history"),
         ERROR_CODE_STORING_HISTORY("22004", "Error while storing password history"),

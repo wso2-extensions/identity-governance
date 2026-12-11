@@ -1722,8 +1722,9 @@ public class IdentityMgtEventListener extends AbstractIdentityUserOperationEvent
             String errorCode = e.getErrorCode();
 
             if (StringUtils.isNotEmpty(errorCode)) {
-                //This error code 22001 means user password history is violated.
-                if (StringUtils.equals(errorCode, "22001")
+                // This error code means the user password history is violated.
+                if (StringUtils.equals(errorCode, IdentityMgtConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE
+                        .getCode())
                         || StringUtils.equals(errorCode, "40002")
                         || UserCoreConstants.ErrorCode.USER_IS_LOCKED.equals(errorCode)
                         || IdentityCoreConstants.USER_ACCOUNT_DISABLED_ERROR_CODE.equals(errorCode)

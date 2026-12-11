@@ -62,6 +62,7 @@ import org.wso2.carbon.identity.flow.execution.engine.model.ExecutorResponse;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowExecutionContext;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowUser;
 import org.wso2.carbon.identity.flow.execution.engine.util.FlowExecutionEngineUtils;
+import org.wso2.carbon.identity.governance.IdentityMgtConstants;
 import org.wso2.carbon.identity.recovery.IdentityRecoveryConstants;
 import org.wso2.carbon.identity.recovery.internal.IdentityRecoveryServiceDataHolder;
 import org.wso2.carbon.identity.recovery.util.Utils;
@@ -122,6 +123,7 @@ import static org.wso2.carbon.identity.recovery.IdentityRecoveryConstants.VERIFI
 import static org.wso2.carbon.identity.recovery.IdentityRecoveryConstants.VERIFIED_MOBILE_NUMBERS_CLAIM;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.DISPLAY_CLAIM_AVAILABILITY_CONFIG;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_INVALID_USERNAME;
+import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_PASSWORD_HISTORY_VIOLATION;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_PRE_UPDATE_PROFILE_ACTION_VALIDATION_FAILURE;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_USERNAME_ALREADY_EXISTS;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_USER_EXISTENCE_CHECK_FAILURE;
@@ -348,6 +350,57 @@ public class UserProvisioningExecutorTest {
                 eq(Collections.singletonMap(givenNameClaim, "John")), isNull());
         // Only a registration creates a user, so no other flow records one for a rollback to delete.
         verify(context, never()).setProperty(eq("provisionedUserId"), any());
+    }
+
+    @Test
+    public void testExecuteReturnsUserErrorWhenPasswordViolatesHistory() throws Exception {
+
+        String historyViolationMessage = "This password has been used in recent history. Please choose a different " +
+                "password";
+        FlowExecutionContext context = mock(FlowExecutionContext.class);
+        FlowUser flowUser = createTestFlowUser(USERNAME);
+
+        when(context.getFlowType()).thenReturn(PASSWORD_RECOVERY.getType());
+        when(context.getFlowUser()).thenReturn(flowUser);
+        when(context.getUserInputData()).thenReturn(new HashMap<>());
+        when(context.getTenantDomain()).thenReturn(TENANT_DOMAIN);
+        when(context.getContextIdentifier()).thenReturn(CONTEXT_ID);
+        when(context.getProperty("isUsernamePatternValidationSkipped")).thenReturn(null);
+
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        // The user store listener rethrows the violation without its error code, keeping it only in the cause.
+        doThrow(new UserStoreException(historyViolationMessage, new IdentityEventException(
+                IdentityMgtConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE.getCode(), historyViolationMessage)))
+                .when(userStoreManager).updateCredentialByAdmin(eq(USERNAME), any(char[].class));
+
+        ExecutorResponse response = executor.execute(context);
+
+        assertEquals(response.getResult(), STATUS_USER_ERROR);
+        assertEquals(response.getErrorCode(), ERROR_CODE_PASSWORD_HISTORY_VIOLATION.getCode());
+        assertEquals(response.getErrorDescription(), historyViolationMessage);
+    }
+
+    @Test
+    public void testExecuteReturnsErrorWhenPasswordUpdateFailsForAnotherReason() throws Exception {
+
+        FlowExecutionContext context = mock(FlowExecutionContext.class);
+        FlowUser flowUser = createTestFlowUser(USERNAME);
+
+        when(context.getFlowType()).thenReturn(PASSWORD_RECOVERY.getType());
+        when(context.getFlowUser()).thenReturn(flowUser);
+        when(context.getUserInputData()).thenReturn(new HashMap<>());
+        when(context.getTenantDomain()).thenReturn(TENANT_DOMAIN);
+        when(context.getContextIdentifier()).thenReturn(CONTEXT_ID);
+        when(context.getProperty("isUsernamePatternValidationSkipped")).thenReturn(null);
+
+        AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
+        doThrow(new UserStoreException("User store connection error"))
+                .when(userStoreManager).updateCredentialByAdmin(eq(USERNAME), any(char[].class));
+
+        ExecutorResponse response = executor.execute(context);
+
+        assertEquals(response.getResult(), STATUS_ERROR);
+        assertNull(response.getErrorCode());
     }
 
     @Test

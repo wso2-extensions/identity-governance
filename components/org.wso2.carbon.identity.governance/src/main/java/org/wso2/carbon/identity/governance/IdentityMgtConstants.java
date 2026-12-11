@@ -115,6 +115,10 @@ public class IdentityMgtConstants {
         ERROR_CODE_DEFAULT_SERVER_ERROR("65000", "Internal Server Error"),
         ERROR_CODE_DEFAULT_UNEXPECTED_ERROR("65000", "Unexpected Error"),
 
+        // Raised by the password history handler and consumed by the password update paths.
+        ERROR_CODE_HISTORY_VIOLATE("22001", "This password has been used in recent history. Please choose a different" +
+                " password"),
+
         // NCM - notification Channel Manager.
         ERROR_CODE_UNSUPPORTED_PREFERRED_CHANNEL("NCM-10001", "Channel not supported"),
         ERROR_CODE_NO_CLAIM_MATCHED_FOR_PREFERRED_CHANNEL("NCM-10002",
