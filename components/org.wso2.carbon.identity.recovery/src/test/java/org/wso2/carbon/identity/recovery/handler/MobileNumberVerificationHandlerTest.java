@@ -493,14 +493,13 @@ public class MobileNumberVerificationHandlerTest {
                 .ENABLE_SKIP_INITIATING_MOBILE_VERIFICATION_BY_PRIVILEGED_USER, true);
         mockedUtils.when(() -> Utils.getUserClaim(any(), any(), eq(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM)))
                 .thenReturn(EXISTING_NUMBER_1);
-        mockExistingVerifiedNumbersList(new ArrayList<>());
         enterAdminInitiatedFlow();
 
         mobileNumberVerificationHandler.handleEvent(event);
         Map<String, String> userClaims = getUserClaimsFromEvent(event);
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.MOBILE_NUMBER_PENDING_VALUE_CLAIM));
         Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM), NEW_MOBILE_NUMBER);
-        Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM), Boolean.FALSE.toString());
+        Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM));
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.VERIFY_MOBILE_CLAIM));
     }
 
@@ -551,25 +550,23 @@ public class MobileNumberVerificationHandlerTest {
     public Object[][] mobileUpdateWithoutVerificationData() {
 
         return new Object[][]{
-                // {mobile number in the request, verified mobile numbers, expected phoneVerified}
-                {NEW_MOBILE_NUMBER, new ArrayList<String>(), Boolean.FALSE.toString()},
-                {NEW_MOBILE_NUMBER, Arrays.asList(EXISTING_NUMBER_2, NEW_MOBILE_NUMBER), Boolean.TRUE.toString()},
-                {StringUtils.EMPTY, new ArrayList<String>(), StringUtils.EMPTY},
-                {EXISTING_NUMBER_1, new ArrayList<String>(), null}
+                // {mobile number in the request, expected phoneVerified}
+                {NEW_MOBILE_NUMBER, Boolean.FALSE.toString()},
+                {StringUtils.EMPTY, StringUtils.EMPTY},
+                {EXISTING_NUMBER_1, null}
         };
     }
 
     @Test(dataProvider = "mobileUpdateWithoutVerificationData",
             description = "Verification on update disabled: a new primary mobile resets 'phoneVerified'.")
     public void testHandleEventPreSetUserClaimsVerificationDisabledResetsMobileVerifiedClaim(
-            String newMobile, List<String> verifiedNumbers, String expected) throws IdentityEventException {
+            String newMobile, String expected) throws IdentityEventException {
 
         Event event = createEvent(IdentityEventConstants.Event.PRE_SET_USER_CLAIMS, null, null, null, null);
         getUserClaimsFromEvent(event).put(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM, newMobile);
         mockUtilMethods(false, false);
         mockedUtils.when(() -> Utils.getUserClaim(any(), any(), eq(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM)))
                 .thenReturn(EXISTING_NUMBER_1);
-        mockExistingVerifiedNumbersList(verifiedNumbers);
 
         mobileNumberVerificationHandler.handleEvent(event);
         Assert.assertEquals(getUserClaimsFromEvent(event).get(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM),

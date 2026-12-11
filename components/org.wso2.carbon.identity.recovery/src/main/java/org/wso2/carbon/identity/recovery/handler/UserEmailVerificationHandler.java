@@ -141,17 +141,16 @@ public class UserEmailVerificationHandler extends AbstractEventHandler {
                         sendNotificationToExistingEmailOnEmailUpdate(
                                 user, userStoreManager, claims.get(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM),
                                 IdentityRecoveryConstants.NOTIFICATION_TYPE_NOTIFY_EMAIL_UPDATE_WITHOUT_VERIFICATION);
-                        // The verified status belongs to the primary email, so it does not carry over to a
-                        // new address: an address already in the verified list is verified, any other is not.
+                        // With verification on update disabled, a new primary email is written unverified, so it
+                        // must not keep the old address's status. When enabled, the verification flow sets it.
                         String emailAddress = claims.get(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM);
-                        if (!claims.containsKey(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM) &&
+                        if (!Boolean.parseBoolean(Utils.getConnectorConfig(IdentityRecoveryConstants
+                                .ConnectorConfig.ENABLE_EMAIL_VERIFICATION_ON_UPDATE, user.getTenantDomain())) &&
+                                !claims.containsKey(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM) &&
                                 !StringUtils.equalsIgnoreCase(emailAddress, getEmailClaimValue(user,
                                         userStoreManager))) {
-                            claims.put(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM,
-                                    StringUtils.isBlank(emailAddress) ? StringUtils.EMPTY : String.valueOf(
-                                            Utils.getMultiValuedClaim(userStoreManager, user,
-                                                    IdentityRecoveryConstants.VERIFIED_EMAIL_ADDRESSES_CLAIM)
-                                                    .contains(emailAddress)));
+                            claims.put(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM, StringUtils.isBlank(emailAddress)
+                                    ? StringUtils.EMPTY : Boolean.FALSE.toString());
                         }
                     }
                     invalidatePendingEmailVerification(user, userStoreManager, claims);

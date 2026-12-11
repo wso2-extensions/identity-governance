@@ -818,7 +818,6 @@ public class UserEmailVerificationHandlerTest {
         mockGetConnectorConfig(IdentityRecoveryConstants.ConnectorConfig
                 .ENABLE_SKIP_INITIATING_EMAIL_VERIFICATION_BY_PRIVILEGED_USER, true);
         mockPrimaryEmail(EXISTING_EMAIL_1);
-        mockExistingVerifiedEmailAddressesList(new ArrayList<>());
         enterAdminInitiatedFlow();
 
         userEmailVerificationHandler.handleEvent(event);
@@ -826,7 +825,7 @@ public class UserEmailVerificationHandlerTest {
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.EMAIL_ADDRESS_PENDING_VALUE_CLAIM));
         Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM), NEW_EMAIL);
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.VERIFY_EMAIL_CLIAM));
-        Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM), Boolean.FALSE.toString());
+        Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM));
     }
 
     @Test
@@ -908,25 +907,22 @@ public class UserEmailVerificationHandlerTest {
     public Object[][] emailUpdateWithoutVerificationData() {
 
         return new Object[][]{
-                // {email in the request, verified email addresses, expected emailVerified}
-                {NEW_EMAIL, new ArrayList<String>(), Boolean.FALSE.toString()},
-                {NEW_EMAIL, Arrays.asList(EXISTING_EMAIL_1, NEW_EMAIL), Boolean.TRUE.toString()},
-                {StringUtils.EMPTY, new ArrayList<String>(), StringUtils.EMPTY},
-                {EXISTING_EMAIL_1, new ArrayList<String>(), null}
+                // {email in the request, expected emailVerified}
+                {NEW_EMAIL, Boolean.FALSE.toString()},
+                {StringUtils.EMPTY, StringUtils.EMPTY},
+                {EXISTING_EMAIL_1, null}
         };
     }
 
     @Test(dataProvider = "emailUpdateWithoutVerificationData",
             description = "Verification on update disabled: a new primary email resets 'emailVerified'.")
     public void testHandleEventPreSetUserClaimsVerificationDisabledResetsEmailVerifiedClaim(
-            String newEmail, List<String> verifiedEmails, String expected)
-            throws IdentityEventException, UserStoreException {
+            String newEmail, String expected) throws IdentityEventException, UserStoreException {
 
         Event event = createEvent(IdentityEventConstants.Event.PRE_SET_USER_CLAIMS, null, null, null, null);
         getUserClaimsFromEvent(event).put(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM, newEmail);
         mockUtilMethods(false, false, false);
         mockPrimaryEmail(EXISTING_EMAIL_1);
-        mockExistingVerifiedEmailAddressesList(verifiedEmails);
 
         userEmailVerificationHandler.handleEvent(event);
         Assert.assertEquals(getUserClaimsFromEvent(event).get(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM),
