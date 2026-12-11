@@ -830,11 +830,11 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                 ExpressionCondition expressionCondition = new ExpressionCondition(ExpressionOperation.SW.toString(),
                         ExpressionAttribute.USERNAME.toString(), "");
                 try {
-                    String[] users = ((AbstractUserStoreManager) realmUserStoreManager).getUserList(
+                    String[] usernameList = ((AbstractUserStoreManager) realmUserStoreManager).getUserList(
                             expressionCondition, domain, UserCoreConstants.DEFAULT_PROFILE, Integer.MAX_VALUE, 0,
                             null, null);
-                    if (users != null && users.length > 0) {
-                        return Arrays.asList(users);
+                    if (usernameList != null && usernameList.length > 0) {
+                        return Arrays.asList(usernameList);
                     }
                 } catch (NotImplementedException e) {
                     if (log.isDebugEnabled()) {
@@ -844,9 +844,9 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
             }
 
             String filter = domain + UserCoreConstants.DOMAIN_SEPARATOR + "*";
-            String[] users = userStoreManager.listUsers(filter, -1);
+            String[] usernameList = userStoreManager.listUsers(filter, -1);
 
-            return users != null ? Arrays.asList(users) : new ArrayList<>();
+            return usernameList != null ? Arrays.asList(usernameList) : new ArrayList<>();
 
         } catch (UserStoreException e) {
             throw new IdentityException("Error occurred while retrieving users from User Store.", e);
