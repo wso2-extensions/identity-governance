@@ -57,6 +57,7 @@ import org.wso2.carbon.identity.flow.execution.engine.model.ExecutorResponse;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowExecutionContext;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowUser;
 import org.wso2.carbon.identity.flow.execution.engine.util.FlowExecutionEngineUtils;
+import org.wso2.carbon.identity.governance.IdentityMgtConstants;
 import org.wso2.carbon.identity.recovery.IdentityRecoveryConstants;
 import org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages;
 import org.wso2.carbon.identity.recovery.internal.IdentityRecoveryServiceDataHolder;
@@ -309,7 +310,7 @@ public class UserProvisioningExecutor implements Executor {
 
         Throwable cause = e.getCause();
         while (cause != null) {
-            if (cause instanceof IdentityEventException && IdentityRecoveryConstants.ErrorMessages
+            if (cause instanceof IdentityEventException && IdentityMgtConstants.ErrorMessages
                     .ERROR_CODE_HISTORY_VIOLATE.getCode().equals(((IdentityEventException) cause).getErrorCode())) {
                 return true;
             }

@@ -62,6 +62,7 @@ import org.wso2.carbon.identity.flow.execution.engine.model.ExecutorResponse;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowExecutionContext;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowUser;
 import org.wso2.carbon.identity.flow.execution.engine.util.FlowExecutionEngineUtils;
+import org.wso2.carbon.identity.governance.IdentityMgtConstants;
 import org.wso2.carbon.identity.recovery.IdentityRecoveryConstants;
 import org.wso2.carbon.identity.recovery.internal.IdentityRecoveryServiceDataHolder;
 import org.wso2.carbon.identity.recovery.util.Utils;
@@ -369,7 +370,7 @@ public class UserProvisioningExecutorTest {
         AbstractUserStoreManager userStoreManager = setupUserStoreManagerMocks();
         // The user store listener rethrows the violation without its error code, keeping it only in the cause.
         doThrow(new UserStoreException(historyViolationMessage, new IdentityEventException(
-                IdentityRecoveryConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE.getCode(), historyViolationMessage)))
+                IdentityMgtConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE.getCode(), historyViolationMessage)))
                 .when(userStoreManager).updateCredentialByAdmin(eq(USERNAME), any(char[].class));
 
         ExecutorResponse response = executor.execute(context);
