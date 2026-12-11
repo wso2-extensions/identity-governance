@@ -320,6 +320,36 @@ public class NotificationPasswordRecoveryManagerTest {
         }
     }
 
+    @DataProvider(name = "blankConfirmationCodes")
+    public Object[][] blankConfirmationCodes() {
+
+        return new Object[][]{
+                {null, "Invalid Code 'null'."},
+                {"", "Invalid Code '%s'."},
+                {"  ", "Invalid Code '%s'."}
+        };
+    }
+
+    @Test(dataProvider = "blankConfirmationCodes")
+    public void testGetValidatedUserWithBlankCode(String code, String expectedMessage) throws Exception {
+
+        NotificationPasswordRecoveryManager manager = NotificationPasswordRecoveryManager.getInstance();
+
+        try (MockedStatic<JDBCRecoveryDataStore> jdbcRecoveryDataStoreMock = mockStatic(JDBCRecoveryDataStore.class)) {
+            jdbcRecoveryDataStoreMock.when(JDBCRecoveryDataStore::getInstance).thenReturn(userRecoveryDataStore);
+
+            try {
+                manager.getValidatedUser(code, RecoverySteps.UPDATE_PASSWORD.name());
+                fail("Expected an IdentityRecoveryClientException was not thrown");
+            } catch (IdentityRecoveryClientException e) {
+                assertEquals(e.getErrorCode(),
+                        IdentityRecoveryConstants.ErrorMessages.ERROR_CODE_INVALID_CODE.getCode());
+                assertEquals(e.getMessage(), expectedMessage);
+            }
+            Mockito.verifyNoInteractions(userRecoveryDataStore);
+        }
+    }
+
     @Test
     public void testSendRecoveryNotification_AccountLocked_HideUserExistenceEnabled() throws Exception {
 
