@@ -498,7 +498,7 @@ public class MobileNumberVerificationHandlerTest {
         Map<String, String> userClaims = getUserClaimsFromEvent(event);
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.MOBILE_NUMBER_PENDING_VALUE_CLAIM));
         Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM), NEW_MOBILE_NUMBER);
-        Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM));
+        Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM), Boolean.FALSE.toString());
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.VERIFY_MOBILE_CLAIM));
     }
 
@@ -543,6 +543,31 @@ public class MobileNumberVerificationHandlerTest {
         Assert.assertEquals(userClaims.get(IdentityRecoveryConstants.MOBILE_NUMBER_PENDING_VALUE_CLAIM),
                 NEW_MOBILE_NUMBER);
         Assert.assertFalse(userClaims.containsKey(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM));
+    }
+
+    @DataProvider(name = "mobileUpdateWithoutVerificationData")
+    public Object[][] mobileUpdateWithoutVerificationData() {
+
+        return new Object[][]{
+                // {mobile number in the request, expected phoneVerified}
+                {NEW_MOBILE_NUMBER, Boolean.FALSE.toString()},
+                {EXISTING_NUMBER_1, null}
+        };
+    }
+
+    @Test(dataProvider = "mobileUpdateWithoutVerificationData",
+            description = "Verification on update disabled: a new primary mobile resets 'phoneVerified'.")
+    public void testHandleEventPreSetUserClaimsVerificationDisabledResetsMobileVerifiedClaim(
+            String newMobile, String expected) throws IdentityEventException {
+
+        Event event = createEvent(IdentityEventConstants.Event.PRE_SET_USER_CLAIMS, null, null, null, newMobile);
+        mockUtilMethods(false, false);
+        mockedUtils.when(() -> Utils.getUserClaim(any(), any(), eq(IdentityRecoveryConstants.MOBILE_NUMBER_CLAIM)))
+                .thenReturn(EXISTING_NUMBER_1);
+
+        mobileNumberVerificationHandler.handleEvent(event);
+        Assert.assertEquals(getUserClaimsFromEvent(event).get(IdentityRecoveryConstants.MOBILE_VERIFIED_CLAIM),
+                expected);
     }
 
     private void mockExistingPrimaryMobileNumber(String mobileNumber) throws UserStoreException {

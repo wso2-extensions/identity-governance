@@ -141,6 +141,12 @@ public class UserEmailVerificationHandler extends AbstractEventHandler {
                         sendNotificationToExistingEmailOnEmailUpdate(
                                 user, userStoreManager, claims.get(IdentityRecoveryConstants.EMAIL_ADDRESS_CLAIM),
                                 IdentityRecoveryConstants.NOTIFICATION_TYPE_NOTIFY_EMAIL_UPDATE_WITHOUT_VERIFICATION);
+                        // A primary email set without verification must not keep the old address's status.
+                        if (!claims.containsKey(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM) &&
+                                !StringUtils.equalsIgnoreCase(claims.get(IdentityRecoveryConstants
+                                        .EMAIL_ADDRESS_CLAIM), getEmailClaimValue(user, userStoreManager))) {
+                            claims.put(IdentityRecoveryConstants.EMAIL_VERIFIED_CLAIM, Boolean.FALSE.toString());
+                        }
                     }
                     invalidatePendingEmailVerification(user, userStoreManager, claims);
                 }
