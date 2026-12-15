@@ -25,6 +25,7 @@ import org.wso2.carbon.identity.governance.bean.ConnectorConfig;
 import org.wso2.carbon.identity.password.expiry.constants.PasswordPolicyConstants;
 import org.wso2.carbon.identity.password.expiry.internal.EnforcePasswordResetComponentDataHolder;
 import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang.math.NumberUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.wso2.carbon.identity.application.authentication.framework.exception.PostAuthenticationFailedException;
@@ -599,6 +600,12 @@ public class PasswordPolicyUtils {
                     lastPasswordUpdatedTime =
                             getLastPasswordUpdateTime(userStoreManager, claimURI, tenantAwareUsername);
                 }
+            }
+            // A value that is not a timestamp cannot be used; treat it the same as a missing one.
+            if (StringUtils.isNotEmpty(lastPasswordUpdatedTime) && !NumberUtils.isDigits(lastPasswordUpdatedTime)) {
+                log.warn(String.format("Ignoring the non-numeric value of the claim: %s while resolving the " +
+                        "last password updated time.", claimURI));
+                lastPasswordUpdatedTime = StringUtils.EMPTY;
             }
             // Check if the Identity datastore is set to Active Directory and do the conversion accordingly.
             if (!lastPasswordUpdatedTime.isEmpty() &&
