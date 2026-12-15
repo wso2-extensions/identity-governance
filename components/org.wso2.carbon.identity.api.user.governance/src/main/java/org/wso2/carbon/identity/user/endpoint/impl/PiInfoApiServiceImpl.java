@@ -18,6 +18,10 @@
 
 package org.wso2.carbon.identity.user.endpoint.impl;
 
+import org.apache.commons.lang.StringUtils;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
+import org.wso2.carbon.context.PrivilegedCarbonContext;
 import org.wso2.carbon.identity.user.endpoint.PiInfoApiService;
 import org.wso2.carbon.identity.user.endpoint.dto.ErrorDTO;
 import org.wso2.carbon.identity.user.endpoint.util.Utils;
@@ -36,6 +40,8 @@ import javax.ws.rs.core.Response;
  */
 public class PiInfoApiServiceImpl extends PiInfoApiService {
 
+    private static final Log log = LogFactory.getLog(PiInfoApiServiceImpl.class);
+
     @Override
     public Response getUserById(String userId) {
 
@@ -46,6 +52,22 @@ public class PiInfoApiServiceImpl extends PiInfoApiService {
         String username = UserCoreUtil.removeDomainFromName(usernameFromRequest);
         String tenantDomain = MultitenantUtils.getTenantDomain(username);
         username = MultitenantUtils.getTenantAwareUsername(usernameFromRequest);
+
+        String tenantDomainFromContext = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantDomain();
+        if (!StringUtils.equalsIgnoreCase(tenantDomainFromContext, tenantDomain)) {
+            if (log.isDebugEnabled()) {
+                log.debug("Rejecting the request to retrieve information of a user in the tenant domain: "
+                        + tenantDomain + " received in the context of the tenant domain: " + tenantDomainFromContext);
+            }
+            ErrorDTO errorDTO = new ErrorDTO();
+            errorDTO.setRef(Utils.getCorrelation());
+            errorDTO.setMessage("Invalid tenant domain provided in username.");
+            return Response
+                    .status(Response.Status.BAD_REQUEST)
+                    .entity(errorDTO)
+                    .build();
+        }
+
         int tenantId;
         try {
             tenantId = Utils.getRealmService().getTenantManager().getTenantId(tenantDomain);

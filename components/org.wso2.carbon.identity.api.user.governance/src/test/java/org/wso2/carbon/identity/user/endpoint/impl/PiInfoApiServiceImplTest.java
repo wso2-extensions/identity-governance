@@ -24,40 +24,126 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import org.wso2.carbon.context.PrivilegedCarbonContext;
 import org.wso2.carbon.identity.user.endpoint.util.Utils;
 import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.tenant.TenantManager;
+import org.wso2.carbon.utils.multitenancy.MultitenantConstants;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import static org.mockito.ArgumentMatchers.anyString;
 
 public class PiInfoApiServiceImplTest {
 
+    private static final String TENANT_DOMAIN = "abc.com";
+    private static final String ANOTHER_TENANT_DOMAIN = "xyz.com";
+
     private MockedStatic<Utils> mockedUtils;
+    private MockedStatic<PrivilegedCarbonContext> mockedPrivilegedCarbonContext;
+    private PrivilegedCarbonContext privilegedCarbonContext;
 
     @BeforeMethod
     public void setUp() {
 
+        System.setProperty("carbon.home", "src/test/resources");
         mockedUtils = Mockito.mockStatic(Utils.class);
+        privilegedCarbonContext = Mockito.mock(PrivilegedCarbonContext.class);
+        mockedPrivilegedCarbonContext = Mockito.mockStatic(PrivilegedCarbonContext.class);
+        mockedPrivilegedCarbonContext.when(PrivilegedCarbonContext::getThreadLocalCarbonContext)
+                .thenReturn(privilegedCarbonContext);
     }
 
     @AfterMethod
     public void tearDown() {
 
+        mockedPrivilegedCarbonContext.close();
         mockedUtils.close();
     }
 
     @Test
     public void testGetUserById() throws Exception {
 
+        mockUserInformationRetrieval();
+        mockTenantDomainInContext(MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);
+
+        PiInfoApiServiceImpl piInfoApiService = new PiInfoApiServiceImpl();
+        Assert.assertEquals(piInfoApiService.getUserById(encode("dummyUser")).getStatus(), 200);
+    }
+
+    @Test
+    public void testGetUserByIdOfSameTenant() throws Exception {
+
+        mockUserInformationRetrieval();
+        mockTenantDomainInContext(TENANT_DOMAIN);
+
+        PiInfoApiServiceImpl piInfoApiService = new PiInfoApiServiceImpl();
+        Assert.assertEquals(piInfoApiService.getUserById(encode("dummyUser@" + TENANT_DOMAIN)).getStatus(), 200);
+    }
+
+    @Test
+    public void testGetUserByIdOfAnotherTenantIsRejected() throws Exception {
+
+        mockUserInformationRetrieval();
+        mockTenantDomainInContext(TENANT_DOMAIN);
+
+        PiInfoApiServiceImpl piInfoApiService = new PiInfoApiServiceImpl();
+        Assert.assertEquals(piInfoApiService.getUserById(encode("dummyUser@" + ANOTHER_TENANT_DOMAIN)).getStatus(), 400,
+                "A tenant should not be able to retrieve information of a user belonging to another tenant.");
+    }
+
+    @Test
+    public void testGetUserByIdOfSuperTenantFromAnotherTenantIsRejected() throws Exception {
+
+        mockUserInformationRetrieval();
+        mockTenantDomainInContext(TENANT_DOMAIN);
+
+        PiInfoApiServiceImpl piInfoApiService = new PiInfoApiServiceImpl();
+        Assert.assertEquals(piInfoApiService.getUserById(encode("dummyUser")).getStatus(), 400,
+                "A tenant should not be able to retrieve information of a super tenant user.");
+    }
+
+    @Test
+    public void testSuperTenantCannotGetUserByIdOfAnotherTenant() throws Exception {
+
+        mockUserInformationRetrieval();
+        mockTenantDomainInContext(MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);
+
+        PiInfoApiServiceImpl piInfoApiService = new PiInfoApiServiceImpl();
+        Assert.assertEquals(piInfoApiService.getUserById(encode("dummyUser@" + ANOTHER_TENANT_DOMAIN)).getStatus(), 400,
+                "The super tenant should not be able to retrieve information of a user in another tenant.");
+    }
+
+    @Test
+    public void testGetUserByIdWithoutTenantDomainInContextIsRejected() throws Exception {
+
+        mockUserInformationRetrieval();
+        mockTenantDomainInContext(null);
+
+        PiInfoApiServiceImpl piInfoApiService = new PiInfoApiServiceImpl();
+        Assert.assertEquals(piInfoApiService.getUserById(encode("dummyUser@" + ANOTHER_TENANT_DOMAIN)).getStatus(), 400,
+                "The request should be rejected when the tenant domain cannot be resolved from the context.");
+    }
+
+    private void mockUserInformationRetrieval() throws Exception {
+
         RealmService realmService = Mockito.mock(RealmService.class);
         TenantManager tenantManager = Mockito.mock(TenantManager.class);
         Mockito.when(tenantManager.getTenantId(anyString())).thenReturn(-1234);
         Mockito.when(realmService.getTenantManager()).thenReturn(tenantManager);
 
-        PiInfoApiServiceImpl piInfoApiService = new PiInfoApiServiceImpl();
         mockedUtils.when(Utils::getRealmService).thenReturn(realmService);
         mockedUtils.when(Utils::getUserInformationService).thenReturn(new MockUserInformationService());
+    }
 
-        Assert.assertEquals(piInfoApiService.getUserById("ZHVtbXlVc2Vy").getStatus(), 200);
+    private void mockTenantDomainInContext(String tenantDomain) {
+
+        Mockito.when(privilegedCarbonContext.getTenantDomain()).thenReturn(tenantDomain);
+    }
+
+    private String encode(String username) {
+
+        return Base64.getUrlEncoder().encodeToString(username.getBytes(StandardCharsets.UTF_8));
     }
 }
