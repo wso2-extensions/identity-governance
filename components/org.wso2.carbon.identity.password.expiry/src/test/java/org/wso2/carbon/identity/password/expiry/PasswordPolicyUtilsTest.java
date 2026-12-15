@@ -420,6 +420,79 @@ public class PasswordPolicyUtilsTest {
         }
     }
 
+    @DataProvider(name = "nonNumericLastPasswordUpdateTimes")
+    public Object[][] nonNumericLastPasswordUpdateTimes() {
+
+        return new Object[][] {
+                {"null"},
+                {"abc"},
+                {"-1"},
+                {"1.5"}
+        };
+    }
+
+    @Test(dataProvider = "nonNumericLastPasswordUpdateTimes")
+    public void testIsPasswordExpiredWithNonNumericLastPasswordUpdateTime(String lastPasswordUpdateTime)
+            throws IdentityGovernanceException, UserStoreException, PostAuthenticationFailedException {
+
+        when(IdentityTenantUtil.getTenantId(anyString())).thenReturn(3);
+        when(realmService.getTenantUserRealm(anyInt())).thenReturn(userRealm);
+        when(userRealm.getUserStoreManager()).thenReturn(abstractUserStoreManager);
+        when(userRealm.getClaimManager()).thenReturn(claimManager);
+        when(UserCoreUtil.addDomainToName(any(), any())).thenReturn(tenantAwareUsername);
+        when(abstractUserStoreManager.getUserIDFromUserName(tenantAwareUsername)).thenReturn(userId);
+        when(identityDataStoreService.isUserStoreBasedIdentityDataStore()).thenReturn(false);
+        mockPasswordExpiryEnabled(identityGovernanceService, PasswordPolicyConstants.TRUE);
+        mockLastPasswordUpdateTime(lastPasswordUpdateTime, abstractUserStoreManager);
+        when(identityGovernanceService.getConnectorWithConfigs(tenantDomain,
+                PasswordPolicyConstants.CONNECTOR_CONFIG_NAME)).thenReturn(new ConnectorConfig());
+        when(identityGovernanceService.getConfiguration(
+                new String[]{PasswordPolicyConstants.CONNECTOR_CONFIG_PASSWORD_EXPIRY_IN_DAYS},
+                tenantDomain)).thenReturn(getPasswordExpiryInDaysProperty());
+        when(identityGovernanceService.getConfiguration(
+                new String[]{PasswordPolicyConstants.CONNECTOR_CONFIG_SKIP_IF_NO_APPLICABLE_RULES},
+                tenantDomain)).thenReturn(getSkipIfNoRulesApplicableProperty(PasswordPolicyConstants.FALSE));
+
+        Assert.assertTrue(PasswordPolicyUtils.isPasswordExpired(tenantDomain, tenantAwareUsername),
+                "A non-numeric last password update time should be handled as a missing one.");
+    }
+
+    @Test(dataProvider = "nonNumericLastPasswordUpdateTimes")
+    public void testGetUserPasswordExpiryTimeWithNonNumericLastPasswordUpdateTime(String lastPasswordUpdateTime)
+            throws IdentityGovernanceException, UserStoreException, ExpiredPasswordIdentificationException,
+            IdentityRoleManagementException, PostAuthenticationFailedException {
+
+        when(IdentityTenantUtil.getTenantId(anyString())).thenReturn(3);
+        when(realmService.getTenantUserRealm(anyInt())).thenReturn(userRealm);
+        when(userRealm.getUserStoreManager()).thenReturn(abstractUserStoreManager);
+        when(userRealm.getClaimManager()).thenReturn(claimManager);
+        when(abstractUserStoreManager.getUserIDFromUserName(tenantAwareUsername)).thenReturn(userId);
+        when(UserCoreUtil.addDomainToName(any(), any())).thenReturn(tenantAwareUsername);
+        when(identityDataStoreService.isUserStoreBasedIdentityDataStore()).thenReturn(false);
+        when(roleManagementService.getRoleListOfUser(userId, tenantDomain))
+                .thenReturn(getRoles(new String[]{"employee", "manager"}));
+        when(abstractUserStoreManager.getGroupListOfUser(userId, null, null)).thenReturn(getGroups(new String[]{}));
+        mockLastPasswordUpdateTime(lastPasswordUpdateTime, abstractUserStoreManager);
+
+        // Without rules, the default policy applies.
+        long testStartTime = System.currentTimeMillis();
+        Optional<Long> expiryTime = PasswordPolicyUtils.getUserPasswordExpiryTime(tenantDomain,
+                tenantAwareUsername, true, false, Collections.emptyList(), DEFAULT_EXPIRY_DAYS);
+        Assert.assertTrue(expiryTime.isPresent());
+        Assert.assertTrue(expiryTime.get() >= testStartTime && expiryTime.get() <= System.currentTimeMillis());
+
+        // With rules, the applicable rule is evaluated.
+        ConnectorConfig connectorConfig = new ConnectorConfig();
+        connectorConfig.setProperties(getPasswordExpiryRulesProperties());
+        when(identityGovernanceService.getConnectorWithConfigs(tenantDomain,
+                PasswordPolicyConstants.CONNECTOR_CONFIG_NAME)).thenReturn(connectorConfig);
+        testStartTime = System.currentTimeMillis();
+        expiryTime = PasswordPolicyUtils.getUserPasswordExpiryTime(tenantDomain, tenantAwareUsername, true, false,
+                PasswordPolicyUtils.getPasswordExpiryRules(tenantDomain), DEFAULT_EXPIRY_DAYS);
+        Assert.assertTrue(expiryTime.isPresent());
+        Assert.assertTrue(expiryTime.get() >= testStartTime && expiryTime.get() <= System.currentTimeMillis());
+    }
+
     @Test
     public void testGetUserPasswordExpiryTime()
             throws IdentityGovernanceException, UserStoreException, ExpiredPasswordIdentificationException {
@@ -670,7 +743,11 @@ public class PasswordPolicyUtilsTest {
 
     private void mockLastPasswordUpdateTime(Long updateTime, UserStoreManager userStoreManager) throws UserStoreException {
 
-        String updateTimeString = updateTime != null ? String.valueOf(updateTime) : null;
+        mockLastPasswordUpdateTime(updateTime != null ? String.valueOf(updateTime) : null, userStoreManager);
+    }
+
+    private void mockLastPasswordUpdateTime(String updateTimeString, UserStoreManager userStoreManager)
+            throws UserStoreException {
 
         // Mock for LAST_CREDENTIAL_UPDATE_TIMESTAMP_CLAIM.
         Map<String, String> claims1 = new HashMap<>();
