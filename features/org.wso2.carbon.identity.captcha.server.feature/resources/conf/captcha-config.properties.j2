@@ -68,3 +68,13 @@ recaptcha.threshold.warn={{recaptcha.threshold_warn}}
 
 # reCaptcha API key for enterprise recaptcha
 recaptcha.api.key={{recaptcha.api_key}}
+
+# Bot detection: when enabled, each organization can turn on a bot challenge service (in the Bot Challenge Service
+# connector) that decides whether a protected page shows the captcha and verifies the captcha token.
+# [bot_detection] keys render as bot.detection.<key>: enabled, allowed_hosts (comma-separated), max_timeout_ms and
+# correlation_header.
+{% if bot_detection is defined %}
+{% for key, value in bot_detection.items() %}
+bot.detection.{{key}}={{value}}
+{% endfor %}
+{% endif %}

@@ -28,6 +28,8 @@ import org.wso2.carbon.identity.application.authentication.framework.model.Authe
 import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkUtils;
 import org.wso2.carbon.identity.application.common.model.Property;
 import org.wso2.carbon.identity.base.IdentityRuntimeException;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionDecision;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.connector.CaptchaPostValidationResponse;
 import org.wso2.carbon.identity.captcha.connector.CaptchaPreValidationResponse;
 import org.wso2.carbon.identity.captcha.exception.CaptchaException;
@@ -109,12 +111,26 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
             return false;
         }
 
+        // Checked after the organization's switch: an application's script can turn the login captcha off.
+        if (CaptchaUtil.isLoginCaptchaSkipped(servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY))) {
+            if (log.isDebugEnabled()) {
+                log.debug("Login captcha skipped: the application's adaptive script turned it off for this login.");
+            }
+            return false;
+        }
+
         return true;
     }
 
     @Override
     public CaptchaPreValidationResponse preValidate(ServletRequest servletRequest, ServletResponse servletResponse)
             throws CaptchaException {
+
+        BotDetectionDecision.Action botDetectionAction = BotDetectionService.getInstance().getLoginAction(
+                (HttpServletRequest) servletRequest, servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY));
+        if (botDetectionAction != null) {
+            return preValidateWithBotDetection(botDetectionAction);
+        }
 
         CaptchaPreValidationResponse preValidationResponse = new CaptchaPreValidationResponse();
 
@@ -196,6 +212,44 @@ public class SSOLoginReCaptchaConfig extends AbstractReCaptchaConnector implemen
             return validationResponse;
         }
         return null;
+    }
+
+    @Override
+    public boolean verifyCaptcha(ServletRequest servletRequest, ServletResponse servletResponse)
+            throws CaptchaException {
+
+        BotDetectionService service = BotDetectionService.getInstance();
+        String token = servletRequest.getParameter(CaptchaConstants.RE_CAPTCHA_RESPONSE);
+        if (service.isEnabled() && StringUtils.isNotBlank(token)) {
+            // When the organization's bot challenge service is on, it verifies the token; IS doesn't call Google.
+            Boolean verified = service.verifyLoginCaptcha((HttpServletRequest) servletRequest,
+                    servletRequest.getParameter(FrameworkUtils.SESSION_DATA_KEY), token);
+            if (verified != null) {
+                return verified;
+            }
+        }
+        return super.verifyCaptcha(servletRequest, servletResponse);
+    }
+
+    /**
+     * Enforce the bot detection decision on a credential post: block, require a captcha, or let it through. The
+     * sign-in page reads the same stored decision, so the redirect back to it needs no change.
+     */
+    private CaptchaPreValidationResponse preValidateWithBotDetection(BotDetectionDecision.Action action) {
+
+        CaptchaPreValidationResponse preValidationResponse = new CaptchaPreValidationResponse();
+        if (action == BotDetectionDecision.Action.BLOCK) {
+            preValidationResponse.setBlockRedirectUrl(BotDetectionService.getInstance().getAccessDeniedPage());
+        } else if (action == BotDetectionDecision.Action.CAPTCHA) {
+            Map<String, String> params = new HashMap<>();
+            params.put(CaptchaConstants.RE_CAPTCHA, CaptchaConstants.TRUE);
+            params.put(AUTH_FAILURE, CaptchaConstants.TRUE);
+            params.put(CaptchaConstants.AUTH_FAILURE_MSG, CaptchaConstants.RECAPTCHA_FAIL_MSG_KEY);
+            preValidationResponse.setCaptchaAttributes(params);
+            preValidationResponse.setOnCaptchaFailRedirectUrls(CaptchaUtil.getOnFailedLoginUrls());
+            preValidationResponse.setCaptchaValidationRequired(true);
+        }
+        return preValidationResponse;
     }
 
     @Override

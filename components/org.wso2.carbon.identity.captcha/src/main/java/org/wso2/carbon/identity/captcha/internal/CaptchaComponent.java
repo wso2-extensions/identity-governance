@@ -27,7 +27,11 @@ import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 import org.wso2.carbon.identity.application.authentication.framework.AuthenticationDataPublisher;
+import org.wso2.carbon.identity.application.authentication.framework.JsFunctionRegistry;
 import org.wso2.carbon.identity.application.mgt.ApplicationManagementService;
+import org.wso2.carbon.identity.captcha.botdetection.BotChallengeServiceClient;
+import org.wso2.carbon.identity.captcha.botdetection.BotChallengeServiceConnector;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionService;
 import org.wso2.carbon.identity.captcha.connector.CaptchaConnector;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.EmailOTPCaptchaConnector;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.GenericAuthenticatorReCaptchaConnector;
@@ -38,6 +42,8 @@ import org.wso2.carbon.identity.captcha.connector.recaptcha.SMSOTPCaptchaConnect
 import org.wso2.carbon.identity.captcha.connector.recaptcha.SSOLoginReCaptchaConfig;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.SelfSignUpReCaptchaConnector;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.UsernameRecoveryReCaptchaConnector;
+import org.wso2.carbon.identity.captcha.function.SkipLoginCaptchaFunction;
+import org.wso2.carbon.identity.captcha.function.SkipLoginCaptchaFunctionImpl;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.LocalEmailOTPCaptchaConnector;
 import org.wso2.carbon.identity.captcha.connector.recaptcha.LocalSMSOTPCaptchaConnector;
 import org.wso2.carbon.identity.captcha.listener.CaptchaFlowExecutionListener;
@@ -69,6 +75,13 @@ public class CaptchaComponent {
             ((SSOLoginReCaptchaConfig) connector).init(CaptchaDataHolder.getInstance().getIdentityGovernanceService());
             context.getBundleContext().registerService(IdentityConnectorConfig.class, connector, null);
             CaptchaDataHolder.getInstance().addCaptchaConnector((SSOLoginReCaptchaConfig) connector);
+            if (BotDetectionService.getInstance().isEnabled()) {
+                // Organizations configure their bot challenge service through this connector.
+                context.getBundleContext().registerService(IdentityConnectorConfig.class,
+                        new BotChallengeServiceConnector(), null);
+                log.info("Bot detection is enabled. Organizations configure it in the Bot Challenge Service " +
+                        "connector.");
+            }
             // Initialize and register PathBasedReCaptchaConnector.
             CaptchaConnector captchaConnector = new SelfSignUpReCaptchaConnector();
             captchaConnector.init(CaptchaDataHolder.getInstance().getIdentityGovernanceService());
@@ -127,9 +140,27 @@ public class CaptchaComponent {
     @Deactivate
     protected void deactivate(ComponentContext context) {
 
+        BotChallengeServiceClient.getInstance().close();
         if (log.isDebugEnabled()) {
             log.debug("Captcha Component is de-activated");
         }
+    }
+
+    @Reference(
+            name = "JsFunctionRegistry",
+            service = JsFunctionRegistry.class,
+            cardinality = ReferenceCardinality.OPTIONAL,
+            policy = ReferencePolicy.DYNAMIC,
+            unbind = "unsetJsFunctionRegistry")
+    protected void setJsFunctionRegistry(JsFunctionRegistry jsFunctionRegistry) {
+
+        jsFunctionRegistry.register(JsFunctionRegistry.Subsystem.SEQUENCE_HANDLER, SkipLoginCaptchaFunction.NAME,
+                new SkipLoginCaptchaFunctionImpl());
+    }
+
+    protected void unsetJsFunctionRegistry(JsFunctionRegistry jsFunctionRegistry) {
+
+        jsFunctionRegistry.deRegister(JsFunctionRegistry.Subsystem.SEQUENCE_HANDLER, SkipLoginCaptchaFunction.NAME);
     }
 
     @Reference(

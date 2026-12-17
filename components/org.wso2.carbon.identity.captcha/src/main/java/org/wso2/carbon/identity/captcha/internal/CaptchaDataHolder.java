@@ -19,6 +19,7 @@
 package org.wso2.carbon.identity.captcha.internal;
 
 import org.wso2.carbon.identity.application.mgt.ApplicationManagementService;
+import org.wso2.carbon.identity.captcha.botdetection.BotDetectionConfig;
 import org.wso2.carbon.identity.captcha.connector.CaptchaConnector;
 import org.wso2.carbon.identity.governance.IdentityGovernanceService;
 import org.wso2.carbon.identity.handler.event.account.lock.service.AccountLockService;
@@ -81,6 +82,8 @@ public class CaptchaDataHolder {
     private boolean forcefullyEnabledRecaptchaForAllTenants;
 
     private List<String> reCaptchaBypassedApiEndpoints = new ArrayList<>();
+
+    private volatile BotDetectionConfig botDetectionConfig = BotDetectionConfig.disabled();
 
     private CaptchaDataHolder() {
 
@@ -292,5 +295,15 @@ public class CaptchaDataHolder {
     public void setReCaptchaBypassedApiEndpoints(List<String> reCaptchaBypassedApiEndpoints) {
 
         this.reCaptchaBypassedApiEndpoints = reCaptchaBypassedApiEndpoints;
+    }
+
+    public BotDetectionConfig getBotDetectionConfig() {
+
+        return botDetectionConfig;
+    }
+
+    public void setBotDetectionConfig(BotDetectionConfig botDetectionConfig) {
+
+        this.botDetectionConfig = botDetectionConfig == null ? BotDetectionConfig.disabled() : botDetectionConfig;
     }
 }

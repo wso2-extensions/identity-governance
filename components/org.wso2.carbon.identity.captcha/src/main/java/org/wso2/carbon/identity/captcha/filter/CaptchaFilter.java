@@ -117,6 +117,13 @@ public class CaptchaFilter implements Filter {
             HttpServletRequest httpRequest = (HttpServletRequest) servletRequest;
             HttpServletResponse httpResponse = (HttpServletResponse) servletResponse;
 
+            // Blocked by bot detection: don't process the request.
+            if (StringUtils.isNotBlank(captchaPreValidationResponse.getBlockRedirectUrl())) {
+                log.warn("Request to " + httpRequest.getRequestURI() + " was blocked by bot detection.");
+                httpResponse.sendRedirect(captchaPreValidationResponse.getBlockRedirectUrl());
+                return;
+            }
+
             if (captchaPreValidationResponse.isCaptchaValidationRequired()) {
                 String redirectURL;
                 boolean isAuthenticationFlow;

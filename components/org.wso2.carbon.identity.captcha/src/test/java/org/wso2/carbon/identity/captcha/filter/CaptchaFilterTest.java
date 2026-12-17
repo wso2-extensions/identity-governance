@@ -188,4 +188,22 @@ public class CaptchaFilterTest {
             verify(captchaConnector).verifyCaptcha(any(), any());
         }
     }
+
+    @Test(description = "The filter no longer skips for skipLoginCaptcha: each connector checks the organization's " +
+            "switch first and then the script's flag, so the connectors still run")
+    public void testDoFilter_ScriptSkipLeftToConnectors() throws IOException, ServletException, CaptchaException {
+
+        when(captchaDataHolder.isReCaptchaEnabled()).thenReturn(true);
+        when(request.getRequestURI()).thenReturn(COMMON_AUTH_URI);
+        when(request.getParameter(FrameworkUtils.SESSION_DATA_KEY)).thenReturn(SESSION_DATA_KEY_VALUE);
+        AuthenticationContext context = mock(AuthenticationContext.class);
+        when(context.getServiceProviderName()).thenReturn("MyApp");
+        when(context.getProperty(CaptchaConstants.LOGIN_CAPTCHA_SKIPPED_PROPERTY)).thenReturn(CaptchaConstants.TRUE);
+        frameworkUtilsStatic.when(
+                () -> FrameworkUtils.getAuthenticationContextFromCache(SESSION_DATA_KEY_VALUE)).thenReturn(context);
+
+        captchaFilter.doFilter(request, response, filterChain);
+
+        verify(captchaConnector).verifyCaptcha(any(), any());
+    }
 }
