@@ -1727,6 +1727,8 @@ public class IdentityMgtEventListener extends AbstractIdentityUserOperationEvent
                         .getCode())
                         || StringUtils.equals(errorCode, "40002")
                         || UserCoreConstants.ErrorCode.USER_IS_LOCKED.equals(errorCode)
+                        // Locked account codes that carry a reason, e.g. 17003:AdminInitiated.
+                        || StringUtils.startsWith(errorCode, UserCoreConstants.ErrorCode.USER_IS_LOCKED + ":")
                         || IdentityCoreConstants.USER_ACCOUNT_DISABLED_ERROR_CODE.equals(errorCode)
                         || IdentityCoreConstants.USER_ACCOUNT_NOT_CONFIRMED_ERROR_CODE.equals(errorCode)) {
                     throw new UserStoreException(e.getMessage(), e);
