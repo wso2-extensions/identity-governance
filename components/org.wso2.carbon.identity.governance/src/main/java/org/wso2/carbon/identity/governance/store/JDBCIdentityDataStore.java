@@ -386,7 +386,7 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
         String userStoreDomain = UserCoreUtil.getDomainName(userStoreManager.getRealmConfiguration());
 
         // Get all users from the user store for the specified domain.
-        List<String> allUsers = getAllUsernamesFromUserStore(userStoreManager, userStoreDomain);
+        List<String> allUsers = getAllUsernamesFromUserStore(userStoreManager, userStoreDomain, Integer.MAX_VALUE);
 
         /*
          * Get users from the identity store whose claimUri exactly matches claimValue.
@@ -817,11 +817,12 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
      *
      * @param userStoreManager UserStoreManager instance to interact with the user store.
      * @param domain           The user store domain to filter users by.
+     * @param limit            Maximum number of usernames to list when the user store lists them by condition.
      * @return List of usernames from the user store for the specified domain.
      * @throws IdentityException if an error occurs while retrieving users.
      */
     private List<String> getAllUsernamesFromUserStore(org.wso2.carbon.user.core.UserStoreManager userStoreManager,
-                                                      String domain) throws IdentityException {
+                                                      String domain, int limit) throws IdentityException {
 
         try {
             UserStoreManager realmUserStoreManager = IdentityMgtServiceDataHolder.getInstance().getRealmService()
@@ -830,11 +831,11 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                 ExpressionCondition expressionCondition = new ExpressionCondition(ExpressionOperation.SW.toString(),
                         ExpressionAttribute.USERNAME.toString(), "");
                 try {
-                    String[] usernameList = ((AbstractUserStoreManager) realmUserStoreManager).getUserList(
-                            expressionCondition, domain, UserCoreConstants.DEFAULT_PROFILE, Integer.MAX_VALUE, 0,
-                            null, null);
-                    if (usernameList != null && usernameList.length > 0) {
-                        return Arrays.asList(usernameList);
+                    // Lists only the usernames, in a single query.
+                    List<String> usernameList = ((AbstractUserStoreManager) realmUserStoreManager).getUsernameList(
+                            expressionCondition, domain, UserCoreConstants.DEFAULT_PROFILE, limit, 0);
+                    if (usernameList != null && !usernameList.isEmpty()) {
+                        return usernameList;
                     }
                 } catch (NotImplementedException e) {
                     if (log.isDebugEnabled()) {
@@ -973,20 +974,6 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
             throws IdentityException {
 
         /*
-         * Initialize the base set of user names.
-         * If there are any filters other than NE, fetch those users first;
-         * otherwise, load all users from the user store.
-         * This avoids pulling the entire user store when other filters apply.
-         */
-        List<String> filteredUserNames;
-        if (!otherConditions.isEmpty()) {
-            filteredUserNames = getFilteredUsernamesWithoutNotEqualConditions(
-                    otherConditions, domain, tenantId, Integer.MAX_VALUE, 0, false);
-        } else {
-            filteredUserNames = getAllUsernamesFromUserStore(userStoreManager, domain);
-        }
-
-        /*
          * Handle NOT_EQUAL conditions by converting them to EQUAL for querying.
          * First find users who DO match these conditions, then exclude them.
          */
@@ -1006,9 +993,26 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
          */
         List<String> equalConditionsFilteredUserNames = getFilteredUsernamesWithoutNotEqualConditions(
                 equalConditions, domain, tenantId, Integer.MAX_VALUE, 0, true);
+        Set<String> equalConditionsSet = new HashSet<>(equalConditionsFilteredUserNames);
+
+        /*
+         * Initialize the base set of user names.
+         * If there are any filters other than NE, fetch those users first;
+         * otherwise, load all users from the user store.
+         * This avoids pulling the entire user store when other filters apply.
+         */
+        List<String> filteredUserNames;
+        if (!otherConditions.isEmpty()) {
+            filteredUserNames = getFilteredUsernamesWithoutNotEqualConditions(
+                    otherConditions, domain, tenantId, Integer.MAX_VALUE, 0, false);
+        } else {
+            // At most the excluded users fall before the end of the page, so no more usernames than these are needed.
+            long usernameListLimit = (long) Math.max(offset - 1, 0) + limit + equalConditionsSet.size();
+            filteredUserNames = getAllUsernamesFromUserStore(userStoreManager, domain,
+                    limit < 0 ? Integer.MAX_VALUE : (int) Math.min(usernameListLimit, Integer.MAX_VALUE));
+        }
 
         // From the initial filtered user names, exclude users who match the NOT_EQUAL conditions' values.
-        Set<String> equalConditionsSet = new HashSet<>(equalConditionsFilteredUserNames);
         filteredUserNames = filteredUserNames.stream()
                 .map(user -> UserCoreUtil.addDomainToName(user, domain))
                 .filter(user -> !equalConditionsSet.contains(user))
