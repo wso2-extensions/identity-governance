@@ -323,8 +323,8 @@ public class IdentityRecoveryConstants {
         ERROR_CODE_FAILED_TO_LOAD_USER_CLAIMS("20027", "Error occurred while retrieving user claims"),
         ERROR_CODE_FAILED_TO_LOAD_GOV_CONFIGS("20028", "Error occurred while retrieving account lock connector " +
                 "configuration"),
-        ERROR_CODE_HISTORY_VIOLATE("22001", "This password has been used in recent history. Please choose a different" +
-                " password"),
+        ERROR_CODE_HISTORY_VIOLATE(IdentityMgtConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE.getCode(),
+                IdentityMgtConstants.ErrorMessages.ERROR_CODE_HISTORY_VIOLATE.getMessage()),
         ERROR_CODE_MULTIPLE_QUESTION_NOT_ALLOWED("20029", "Multiple challenge question not allowed for this operation"),
         ERROR_CODE_USER_ALREADY_EXISTS("20030", "User %s already exists in the system. Please use a different username."),
         ERROR_CODE_USERNAME_RECOVERY_NOT_ENABLE("20031", "Username recovery is not enabled"),

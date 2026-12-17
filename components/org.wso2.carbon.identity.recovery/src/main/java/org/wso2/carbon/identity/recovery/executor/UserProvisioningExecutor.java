@@ -57,6 +57,7 @@ import org.wso2.carbon.identity.flow.execution.engine.model.ExecutorResponse;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowExecutionContext;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowUser;
 import org.wso2.carbon.identity.flow.execution.engine.util.FlowExecutionEngineUtils;
+import org.wso2.carbon.identity.governance.IdentityMgtConstants;
 import org.wso2.carbon.identity.recovery.IdentityRecoveryConstants;
 import org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages;
 import org.wso2.carbon.identity.recovery.internal.IdentityRecoveryServiceDataHolder;
@@ -108,6 +109,7 @@ import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.DISPL
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.DUPLICATE_CLAIMS_ERROR_CODE;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.DUPLICATE_CLAIM_ERROR_CODE;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_INVALID_USERNAME;
+import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_PASSWORD_HISTORY_VIOLATION;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_PRE_UPDATE_PASSWORD_ACTION_VALIDATION_FAILURE;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_PRE_UPDATE_PROFILE_ACTION_VALIDATION_FAILURE;
 import static org.wso2.carbon.identity.recovery.executor.ExecutorConstants.ExecutorErrorMessages.ERROR_CODE_RESOLVE_NOTIFICATION_PROPERTY_FAILURE;
@@ -288,10 +290,33 @@ public class UserProvisioningExecutor implements Executor {
                     .equals(((UserStoreClientException) e).getErrorCode())) {
                 throw e;
             }
+            if (isPasswordHistoryViolation(e)) {
+                throw handleClientException(ERROR_CODE_PASSWORD_HISTORY_VIOLATION, e.getMessage());
+            }
             throw new FlowEngineException(null, e.getMessage(), null, e);
         } finally {
             Arrays.fill(password, '\0');
         }
+    }
+
+    /**
+     * Whether the password was rejected because it was used recently. The user store listener rethrows the
+     * history violation without its error code, so the cause chain carries the only reliable marker.
+     *
+     * @param e Exception thrown by the password update.
+     * @return true if the update failed on the password history policy.
+     */
+    private static boolean isPasswordHistoryViolation(UserStoreException e) {
+
+        Throwable cause = e.getCause();
+        while (cause != null) {
+            if (cause instanceof IdentityEventException && IdentityMgtConstants.ErrorMessages
+                    .ERROR_CODE_HISTORY_VIOLATE.getCode().equals(((IdentityEventException) cause).getErrorCode())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private void handlePreUpdateProfileAction(Map<String, String> userClaims, FlowUser user,
