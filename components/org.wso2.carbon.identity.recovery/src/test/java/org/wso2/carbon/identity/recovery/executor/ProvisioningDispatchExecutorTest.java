@@ -295,17 +295,17 @@ public class ProvisioningDispatchExecutorTest {
     }
 
     @Test
-    public void testUserIsNotProvisionedAgainOnRetryWithoutOrganization() throws Exception {
+    public void testUserOnlyFlowAlwaysDispatchesUserProvisioning() throws Exception {
 
         FlowExecutionContext context = new FlowExecutionContext();
         context.getFlowUser().setUserId("dcaf39b8-4c8c-4a8d-9a3a-2f8c1b7f6e21");
-        stub(userProvisioningExecutor, response(STATUS_COMPLETE));
+        stub(userProvisioningExecutor, response(STATUS_USER_ERROR));
         stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
 
         ExecutorResponse response = executor.execute(context);
 
-        Assert.assertEquals(response.getResult(), STATUS_COMPLETE);
-        verify(userProvisioningExecutor, never()).execute(any());
+        Assert.assertEquals(response.getResult(), STATUS_USER_ERROR);
+        verify(userProvisioningExecutor).execute(context);
         verify(organizationProvisioningExecutor, never()).execute(any());
     }
 
