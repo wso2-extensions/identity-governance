@@ -26,6 +26,7 @@ import org.wso2.carbon.identity.flow.execution.engine.exception.FlowEngineExcept
 import org.wso2.carbon.identity.flow.execution.engine.graph.Executor;
 import org.wso2.carbon.identity.flow.execution.engine.model.ExecutorResponse;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowExecutionContext;
+import org.wso2.carbon.identity.flow.execution.engine.model.FlowOrganization;
 import org.wso2.carbon.identity.flow.execution.engine.model.FlowUser;
 import org.wso2.carbon.identity.flow.mgt.model.NodeConfig;
 import org.wso2.carbon.identity.recovery.internal.IdentityRecoveryServiceDataHolder;
@@ -39,7 +40,9 @@ import static org.wso2.carbon.identity.flow.execution.engine.Constants.ExecutorS
 import static org.wso2.carbon.identity.flow.execution.engine.Constants.ExecutorStatus.STATUS_USER_ERROR;
 
 /**
- * Provisions a user and an organization in the order configured by the flow, then assigns configured roles.
+ * Provisions a user and, when the flow collected organization details, an organization in the order configured by
+ * the flow, then assigns configured roles. A flow path that collected no organization details only provisions the
+ * user.
  */
 public class ProvisioningDispatchExecutor implements Executor {
 
@@ -63,23 +66,31 @@ public class ProvisioningDispatchExecutor implements Executor {
     @Override
     public ExecutorResponse execute(FlowExecutionContext context) throws FlowEngineException {
 
-        // Resolve both executors before provisioning to avoid partial creation when one is unavailable.
+        // User provisioning always runs. Organization provisioning runs only when the flow collected organization
+        // details, so an organization executor is required only then.
         Executor userProvisioningExecutor =
                 IdentityRecoveryServiceDataHolder.getInstance().getFlowExecutor(USER_PROVISIONING_EXECUTOR);
         if (userProvisioningExecutor == null) {
             RegistrationCompletionDeferral.discard(context);
             return unavailableExecutorResponse(USER_PROVISIONING_EXECUTOR);
         }
-        Executor organizationProvisioningExecutor =
-                IdentityRecoveryServiceDataHolder.getInstance().getFlowExecutor(ORGANIZATION_PROVISIONING_EXECUTOR);
-        if (organizationProvisioningExecutor == null) {
-            RegistrationCompletionDeferral.discard(context);
-            return unavailableExecutorResponse(ORGANIZATION_PROVISIONING_EXECUTOR);
+        boolean organizationProvisioningRequired = isOrganizationProvisioningRequired(context);
+        Executor organizationProvisioningExecutor = null;
+        if (organizationProvisioningRequired) {
+            organizationProvisioningExecutor =
+                    IdentityRecoveryServiceDataHolder.getInstance()
+                            .getFlowExecutor(ORGANIZATION_PROVISIONING_EXECUTOR);
+            if (organizationProvisioningExecutor == null) {
+                RegistrationCompletionDeferral.discard(context);
+                return unavailableExecutorResponse(ORGANIZATION_PROVISIONING_EXECUTOR);
+            }
         }
 
         ExecutorResponse response;
         try {
-            if (NEW_ORGANIZATION.equals(getMetadataValue(context, PROVISION_TARGET))) {
+            if (!organizationProvisioningRequired) {
+                response = provisionUser(userProvisioningExecutor, context);
+            } else if (NEW_ORGANIZATION.equals(getMetadataValue(context, PROVISION_TARGET))) {
                 response = provisionInChildOrganization(userProvisioningExecutor, organizationProvisioningExecutor,
                         context);
             } else {
@@ -91,7 +102,7 @@ public class ProvisioningDispatchExecutor implements Executor {
             throw e;
         }
         if (STATUS_COMPLETE.equals(response.getResult())) {
-            if (StringUtils.isNotBlank(getMetadataValue(context, ROLE_IDS))) {
+            if (organizationProvisioningRequired && StringUtils.isNotBlank(getMetadataValue(context, ROLE_IDS))) {
                 assignOrganizationRoles(context);
             }
             RegistrationCompletionDeferral.complete(context);
@@ -99,6 +110,19 @@ public class ProvisioningDispatchExecutor implements Executor {
             RegistrationCompletionDeferral.discard(context);
         }
         return response;
+    }
+
+    /**
+     * Whether the flow path taken collected organization details. The organization name is populated only when the
+     * flow collects it, so a decision branch that skips organization onboarding reaches this executor without it.
+     *
+     * @param context Flow execution context.
+     * @return True if organization provisioning is required.
+     */
+    private boolean isOrganizationProvisioningRequired(FlowExecutionContext context) {
+
+        FlowOrganization flowOrganization = context.getFlowOrganization();
+        return flowOrganization != null && StringUtils.isNotBlank(flowOrganization.getOrganizationName());
     }
 
     private void assignOrganizationRoles(FlowExecutionContext context) {
@@ -260,8 +284,8 @@ public class ProvisioningDispatchExecutor implements Executor {
      */
     private ExecutorResponse unavailableExecutorResponse(String executorName) {
 
-        LOG.error("Executor not found: " + executorName + ". The provisioning dispatch executor requires "
-                + "both the user and organization provisioning executors to be deployed.");
+        LOG.error("Executor not found: " + executorName + ". The provisioning dispatch executor requires the "
+                + "executor to be deployed for the provisioning requested by the flow.");
         ExecutorResponse response = new ExecutorResponse();
         response.setResult(STATUS_ERROR);
         response.setErrorMessage("Executor not available: " + executorName);

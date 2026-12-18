@@ -74,6 +74,7 @@ public class ProvisioningDispatchExecutorTest {
     private static final String PROVISION_TARGET = "provisionTarget";
     private static final String NEW_ORGANIZATION = "NEW_ORGANIZATION";
     private static final String NEW_ORG_HANDLE = "acmecorporation";
+    private static final String ORGANIZATION_NAME = "Acme Organization";
     private static final String CURRENT_TENANT_DOMAIN = "carbon.super";
 
     private ProvisioningDispatchExecutor executor;
@@ -118,7 +119,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testRegistrationCompletesOnlyAfterOrganizationProvisioning() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         Map<String, Object> completion = expectedCompletion(CURRENT_TENANT_DOMAIN);
         deferDuringUserProvisioning(CURRENT_TENANT_DOMAIN, STATUS_COMPLETE);
         try (MockedStatic<PrivilegedCarbonContext> ignored = mockedCarbonContext();
@@ -145,7 +146,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test(dataProvider = "flowEndingStatusProvider")
     public void testFailedOrganizationDiscardsRegistrationCompletion(String status) throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         deferDuringUserProvisioning(CURRENT_TENANT_DOMAIN, STATUS_COMPLETE);
         stub(organizationProvisioningExecutor, response(status));
         try (MockedConstruction<FlowRegistrationCompletionHandler> handlers =
@@ -160,7 +161,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testOrganizationExceptionDiscardsRegistrationCompletion() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         deferDuringUserProvisioning(CURRENT_TENANT_DOMAIN, STATUS_COMPLETE);
         when(organizationProvisioningExecutor.execute(context)).thenThrow(
                 new FlowEngineServerException("60000", "Failed", "Failed"));
@@ -174,7 +175,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test(dataProvider = "returnToNodeStatusProvider")
     public void testRegistrationCompletionSurvivesRetryAndRunsOnce(String status) throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         Map<String, Object> completion = expectedCompletion(CURRENT_TENANT_DOMAIN);
         deferDuringUserProvisioning(CURRENT_TENANT_DOMAIN, STATUS_COMPLETE);
         when(organizationProvisioningExecutor.execute(context)).thenReturn(response(status), response(STATUS_COMPLETE));
@@ -217,7 +218,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testNotificationFailureDoesNotRollBackSuccessfulProvisioning() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         deferDuringUserProvisioning(CURRENT_TENANT_DOMAIN, STATUS_COMPLETE);
         stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
         try (MockedStatic<PrivilegedCarbonContext> carbon = mockedCarbonContext();
@@ -246,6 +247,90 @@ public class ProvisioningDispatchExecutorTest {
 
         Assert.assertFalse(deferCompletion(CURRENT_TENANT_DOMAIN));
         Assert.assertTrue(context.getProperties().isEmpty());
+    }
+
+    @Test
+    public void testUserIsProvisionedWithoutOrganizationWhenNoOrganizationNameIsCollected() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        stub(userProvisioningExecutor, response(STATUS_COMPLETE));
+
+        ExecutorResponse response = executor.execute(context);
+
+        Assert.assertEquals(response.getResult(), STATUS_COMPLETE);
+        verify(userProvisioningExecutor).execute(context);
+        verify(organizationProvisioningExecutor, never()).execute(any());
+        verify(roleAssignmentExecutor, never()).execute(any());
+        verify(userProvisioningExecutor, never()).rollback(any());
+    }
+
+    @Test
+    public void testOrganizationExecutorIsNotRequiredWhenNoOrganizationNameIsCollected() throws Exception {
+
+        IdentityRecoveryServiceDataHolder.getInstance().removeFlowExecutor(organizationProvisioningExecutor);
+        FlowExecutionContext context = new FlowExecutionContext();
+        stub(userProvisioningExecutor, response(STATUS_COMPLETE));
+
+        ExecutorResponse response = executor.execute(context);
+
+        Assert.assertEquals(response.getResult(), STATUS_COMPLETE);
+        verify(userProvisioningExecutor).execute(context);
+    }
+
+    @Test
+    public void testRegistrationCompletionRunsAfterUserOnlyProvisioning() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        Map<String, Object> completion = expectedCompletion(CURRENT_TENANT_DOMAIN);
+        deferDuringUserProvisioning(CURRENT_TENANT_DOMAIN, STATUS_COMPLETE);
+        try (MockedStatic<PrivilegedCarbonContext> ignored = mockedCarbonContext();
+             MockedConstruction<FlowRegistrationCompletionHandler> handlers =
+                     mockConstruction(FlowRegistrationCompletionHandler.class)) {
+            Assert.assertEquals(executor.execute(context).getResult(), STATUS_COMPLETE);
+            Assert.assertEquals(handlers.constructed().size(), 1);
+            verify(handlers.constructed().get(0)).completeRegistration(context, completion);
+            Assert.assertTrue(context.getProperties().isEmpty());
+        }
+        verify(organizationProvisioningExecutor, never()).execute(any());
+    }
+
+    @Test
+    public void testUserOnlyFlowAlwaysDispatchesUserProvisioning() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.getFlowUser().setUserId("dcaf39b8-4c8c-4a8d-9a3a-2f8c1b7f6e21");
+        stub(userProvisioningExecutor, response(STATUS_USER_ERROR));
+        stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
+
+        ExecutorResponse response = executor.execute(context);
+
+        Assert.assertEquals(response.getResult(), STATUS_USER_ERROR);
+        verify(userProvisioningExecutor).execute(context);
+        verify(organizationProvisioningExecutor, never()).execute(any());
+    }
+
+    @Test
+    public void testOrganizationRolesAreSkippedWhenNoOrganizationNameIsCollected() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.setCurrentNode(nodeWithProvisionTarget(null));
+        context.getCurrentNode().getExecutorConfig().addMetadata("roleIds", "[\"role-1\"]");
+        stub(userProvisioningExecutor, response(STATUS_COMPLETE));
+
+        Assert.assertEquals(executor.execute(context).getResult(), STATUS_COMPLETE);
+        verify(organizationProvisioningExecutor, never()).execute(any());
+        verify(roleAssignmentExecutor, never()).execute(any());
+    }
+
+    @Test
+    public void testOrganizationProvisioningRunsWhenOrganizationNameIsCollected() throws Exception {
+
+        FlowExecutionContext context = organizationContext();
+        stub(userProvisioningExecutor, response(STATUS_COMPLETE));
+        stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
+
+        Assert.assertEquals(executor.execute(context).getResult(), STATUS_COMPLETE);
+        verify(organizationProvisioningExecutor).execute(context);
     }
 
     private void deferDuringUserProvisioning(String tenantDomain, String status) throws Exception {
@@ -278,7 +363,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testUserIsProvisionedBeforeOrganization() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
         stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
 
@@ -295,7 +380,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test(dataProvider = "incompleteUserStatusProvider")
     public void testOrganizationIsSkippedWhenUserProvisioningDoesNotComplete(String status) throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         stub(userProvisioningExecutor, response(status));
 
         ExecutorResponse response = executor.execute(context);
@@ -318,7 +403,7 @@ public class ProvisioningDispatchExecutorTest {
     public void testMissingOrganizationExecutorReturnsErrorWithoutProvisioningUser() throws Exception {
 
         IdentityRecoveryServiceDataHolder.getInstance().removeFlowExecutor(organizationProvisioningExecutor);
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
 
         ExecutorResponse response = executor.execute(context);
 
@@ -329,7 +414,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testUserIsNotProvisionedAgainOnRetry() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         context.getFlowUser().setUserId("dcaf39b8-4c8c-4a8d-9a3a-2f8c1b7f6e21");
         stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
 
@@ -367,7 +452,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testUserIsProvisionedInCurrentOrganizationByDefault() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         context.setCurrentNode(nodeWithProvisionTarget(null));
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
         stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
@@ -465,7 +550,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test(dataProvider = "flowEndingStatusProvider")
     public void testUserIsRolledBackWhenOrganizationCreationEndsTheFlow(String status) throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         ExecutorResponse organizationResponse = response(status);
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
         stub(organizationProvisioningExecutor, organizationResponse);
@@ -479,7 +564,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test(dataProvider = "returnToNodeStatusProvider")
     public void testUserIsKeptWhenOrganizationCreationReturnsToThisNode(String status) throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
         stub(organizationProvisioningExecutor, response(status));
 
@@ -492,7 +577,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testUserIsRolledBackWhenOrganizationCreationThrows() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
         when(organizationProvisioningExecutor.execute(any())).thenThrow(
                 new FlowEngineServerException("60000", "Provisioning failed.", "Provisioning failed."));
@@ -504,7 +589,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testFailedRollbackDoesNotReplaceTheOriginalFailure() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         ExecutorResponse organizationResponse = response(STATUS_ERROR);
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
         stub(organizationProvisioningExecutor, organizationResponse);
@@ -557,7 +642,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testRolesAreAssignedAfterProvisioningInCurrentOrganization() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         context.setCurrentNode(nodeWithProvisionTarget(null));
         context.getCurrentNode().getExecutorConfig().addMetadata("roleIds", "[\"role-1\",\"role-2\"]");
         ExecutorResponse organizationResponse = response(STATUS_COMPLETE);
@@ -601,7 +686,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test
     public void testNoRoleMetadataKeepsExistingBehavior() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
         stub(organizationProvisioningExecutor, response(STATUS_COMPLETE));
 
@@ -613,7 +698,7 @@ public class ProvisioningDispatchExecutorTest {
     @Test(dataProvider = "returnToNodeStatusProvider")
     public void testRoleAssignmentIsSkippedUntilProvisioningCompletes(String status) throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         context.setCurrentNode(nodeWithProvisionTarget(null));
         context.getCurrentNode().getExecutorConfig().addMetadata("roleIds", "[\"role-1\"]");
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
@@ -675,7 +760,7 @@ public class ProvisioningDispatchExecutorTest {
 
     private FlowExecutionContext roleAssignmentContext() throws Exception {
 
-        FlowExecutionContext context = new FlowExecutionContext();
+        FlowExecutionContext context = organizationContext();
         context.setCurrentNode(nodeWithProvisionTarget(null));
         context.getCurrentNode().getExecutorConfig().addMetadata("roleIds", "[\"role-1\"]");
         stub(userProvisioningExecutor, response(STATUS_COMPLETE));
@@ -701,9 +786,16 @@ public class ProvisioningDispatchExecutorTest {
         };
     }
 
-    private FlowExecutionContext newOrganizationContext() {
+    private FlowExecutionContext organizationContext() {
 
         FlowExecutionContext context = new FlowExecutionContext();
+        context.getFlowOrganization().setOrganizationName(ORGANIZATION_NAME);
+        return context;
+    }
+
+    private FlowExecutionContext newOrganizationContext() {
+
+        FlowExecutionContext context = organizationContext();
         context.setTenantDomain(CURRENT_TENANT_DOMAIN);
         context.setCurrentNode(nodeWithProvisionTarget(NEW_ORGANIZATION));
         context.getFlowOrganization().setOrganizationHandle(NEW_ORG_HANDLE);
