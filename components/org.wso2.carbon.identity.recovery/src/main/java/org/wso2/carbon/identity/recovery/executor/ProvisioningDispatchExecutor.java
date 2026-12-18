@@ -89,7 +89,10 @@ public class ProvisioningDispatchExecutor implements Executor {
         ExecutorResponse response;
         try {
             if (!organizationProvisioningRequired) {
-                response = provisionUserOnly(userProvisioningExecutor, context);
+                response = provisionUser(userProvisioningExecutor, context);
+                if (endsFlow(response)) {
+                    rollbackStep(userProvisioningExecutor, context);
+                }
             } else if (NEW_ORGANIZATION.equals(getMetadataValue(context, PROVISION_TARGET))) {
                 response = provisionInChildOrganization(userProvisioningExecutor, organizationProvisioningExecutor,
                         context);
@@ -123,17 +126,6 @@ public class ProvisioningDispatchExecutor implements Executor {
 
         FlowOrganization flowOrganization = context.getFlowOrganization();
         return flowOrganization != null && StringUtils.isNotBlank(flowOrganization.getOrganizationName());
-    }
-
-    private ExecutorResponse provisionUserOnly(Executor userProvisioningExecutor, FlowExecutionContext context)
-            throws FlowEngineException {
-
-        // Skip user provisioning on retries when the user ID is already recorded.
-        FlowUser flowUser = context.getFlowUser();
-        if (flowUser != null && StringUtils.isNotBlank(flowUser.getUserId())) {
-            return new ExecutorResponse(STATUS_COMPLETE);
-        }
-        return provisionUser(userProvisioningExecutor, context);
     }
 
     private void assignOrganizationRoles(FlowExecutionContext context) {
