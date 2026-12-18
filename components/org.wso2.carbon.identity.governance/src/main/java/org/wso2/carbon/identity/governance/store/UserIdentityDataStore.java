@@ -129,6 +129,19 @@ public abstract class UserIdentityDataStore {
     }
 
     /**
+     * Count the users who match the given conditions, within the pagination parameters, without listing them.
+     *
+     * @return Number of users, or -1 if the users cannot be counted without listing them.
+     * @throws IdentityException Identity Exception.
+     */
+    public int countPaginatedUsersNames(List<ExpressionCondition> expressionConditions, String domain,
+                                        org.wso2.carbon.user.core.UserStoreManager userStoreManager, int limit,
+                                        int offset) throws IdentityException {
+
+        return -1;
+    }
+
+    /**
      * Get the list of usernames who either do not have a value configured for the given claim URI
      * or have a value that differs from the provided claim value.
      *
