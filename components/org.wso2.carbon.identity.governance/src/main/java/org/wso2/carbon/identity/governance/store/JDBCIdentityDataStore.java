@@ -31,6 +31,7 @@ import org.wso2.carbon.user.api.UserStoreManager;
 import org.wso2.carbon.user.core.NotImplementedException;
 import org.wso2.carbon.user.core.UserCoreConstants;
 import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
+import org.wso2.carbon.user.core.constants.UserCoreClaimConstants;
 import org.wso2.carbon.user.core.model.Condition;
 import org.wso2.carbon.user.core.model.ExpressionAttribute;
 import org.wso2.carbon.user.core.model.ExpressionCondition;
@@ -375,6 +376,33 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
             return identityClaimFilteredUserNames;
         } catch (org.wso2.carbon.user.core.UserStoreException e) {
             throw new IdentityException("Error occurred while retrieving users.", e);
+        }
+    }
+
+    @Override
+    public int countPaginatedUsersNames(List<ExpressionCondition> identityClaimFilterExpressionConditions,
+                                        String domain, org.wso2.carbon.user.core.UserStoreManager userStoreManager,
+                                        int limit, int offset) throws IdentityException {
+
+        List<ExpressionCondition> notEqualConditions = new ArrayList<>();
+        List<ExpressionCondition> otherConditions = new ArrayList<>();
+        separateConditionsByOperation(identityClaimFilterExpressionConditions, notEqualConditions, otherConditions);
+        // Only not-equal filters match every user but the excluded ones, so only they are counted without a listing.
+        if (notEqualConditions.isEmpty() || !otherConditions.isEmpty() ||
+                !(userStoreManager instanceof AbstractUserStoreManager)) {
+            return -1;
+        }
+        try {
+            long usersCount = ((AbstractUserStoreManager) userStoreManager).countUsersWithClaims(
+                    UserCoreClaimConstants.USERNAME_CLAIM_URI, "*") - getExcludedUsernames(notEqualConditions, domain,
+                    userStoreManager.getTenantId()).size() - Math.max(offset - 1, 0);
+            return (int) Math.max(limit < 0 ? usersCount : Math.min(usersCount, limit), 0);
+        } catch (UserStoreException e) {
+            // Not every user store counts its users; list them instead.
+            if (log.isDebugEnabled()) {
+                log.debug("Could not count the users of the user store domain: " + domain, e);
+            }
+            return -1;
         }
     }
 
@@ -973,27 +1001,7 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                                                                             userStoreManager, int limit, int offset)
             throws IdentityException {
 
-        /*
-         * Handle NOT_EQUAL conditions by converting them to EQUAL for querying.
-         * First find users who DO match these conditions, then exclude them.
-         */
-        List<ExpressionCondition> equalConditions = new ArrayList<>();
-        for (ExpressionCondition neCondition : notEqualConditions) {
-            ExpressionCondition eqCondition = new ExpressionCondition(
-                    ExpressionOperation.EQ.toString(),
-                    neCondition.getAttributeName(),
-                    neCondition.getAttributeValue()
-            );
-            equalConditions.add(eqCondition);
-        }
-
-        /*
-         * Get users who atleast satisfy one of the converted EQUAL conditions (using OR logic).
-         * These are the users we need to EXCLUDE from our result set.
-         */
-        List<String> equalConditionsFilteredUserNames = getFilteredUsernamesWithoutNotEqualConditions(
-                equalConditions, domain, tenantId, Integer.MAX_VALUE, 0, true);
-        Set<String> equalConditionsSet = new HashSet<>(equalConditionsFilteredUserNames);
+        Set<String> equalConditionsSet = getExcludedUsernames(notEqualConditions, domain, tenantId);
 
         /*
          * Initialize the base set of user names.
@@ -1019,6 +1027,31 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
                 .collect(Collectors.toList());
 
         return paginateUserList(filteredUserNames, limit, offset);
+    }
+
+    private Set<String> getExcludedUsernames(List<ExpressionCondition> notEqualConditions, String domain,
+                                             int tenantId) throws IdentityException {
+
+        /*
+         * Handle NOT_EQUAL conditions by converting them to EQUAL for querying.
+         * First find users who DO match these conditions, then exclude them.
+         */
+        List<ExpressionCondition> equalConditions = new ArrayList<>();
+        for (ExpressionCondition neCondition : notEqualConditions) {
+            ExpressionCondition eqCondition = new ExpressionCondition(
+                    ExpressionOperation.EQ.toString(),
+                    neCondition.getAttributeName(),
+                    neCondition.getAttributeValue()
+            );
+            equalConditions.add(eqCondition);
+        }
+
+        /*
+         * Get users who atleast satisfy one of the converted EQUAL conditions (using OR logic).
+         * These are the users we need to EXCLUDE from our result set.
+         */
+        return new HashSet<>(getFilteredUsernamesWithoutNotEqualConditions(equalConditions, domain, tenantId,
+                Integer.MAX_VALUE, 0, true));
     }
 
     /**

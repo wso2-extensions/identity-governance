@@ -178,6 +178,15 @@ public class IdentityDataStoreServiceImpl implements IdentityDataStoreService {
     }
 
     @Override
+    public int countUsersByClaimURIAndValue(List<ExpressionCondition> expressionConditions, String domain,
+                                            UserStoreManager userStoreManager, int limit, int offset)
+            throws IdentityException {
+
+        return identityDataStore.countPaginatedUsersNames(expressionConditions, domain, userStoreManager, limit,
+                offset);
+    }
+
+    @Override
     public void removeIdentityClaims(String username, UserStoreManager userStoreManager) throws IdentityException {
 
         identityDataStore.remove(username, userStoreManager);

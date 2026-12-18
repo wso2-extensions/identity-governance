@@ -86,6 +86,19 @@ public interface IdentityDataStoreService {
                                                       int limit, int offset) throws IdentityException;
 
     /**
+     * Count the users who match the given identity claim filters, without listing them.
+     *
+     * @return Number of users, or -1 if the users cannot be counted without listing them.
+     * @throws IdentityException Identity exception.
+     */
+    default int countUsersByClaimURIAndValue(List<ExpressionCondition> expressionConditions, String domain,
+                                             UserStoreManager userStoreManager, int limit, int offset)
+            throws IdentityException {
+
+        return -1;
+    }
+
+    /**
      * Remove identity claims data of a user from the identity data store.
      *
      * @param username              Username of the user.

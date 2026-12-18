@@ -707,6 +707,24 @@ public class IdentityStoreEventListener extends AbstractIdentityUserOperationEve
         return true;
     }
 
+    @Override
+    public int doPreGetUsersCount(Condition condition, String domain, UserStoreManager userStoreManager, int limit,
+                                  int offset) throws UserStoreException {
+
+        if (!isEnable() || isUserStoreBasedIdentityDataStore() ||
+                isStoreIdentityClaimsInUserStoreEnabled(userStoreManager)) {
+            return -1;
+        }
+        List<ExpressionCondition> identityClaimFilterConditions = new ArrayList<>();
+        extractIdentityClaimFilterConditions(condition, identityClaimFilterConditions, domain);
+        try {
+            return identityDataStoreService.countUsersByClaimURIAndValue(identityClaimFilterConditions, domain,
+                    userStoreManager, limit, offset);
+        } catch (IdentityException e) {
+            throw new UserStoreException("Error while counting the users for identity claim filters.", e);
+        }
+    }
+
     private void extractIdentityClaimFilterConditions(Condition condition,
                                                       List<ExpressionCondition> expressionConditions,
                                                       String userStoreDomain) {

@@ -481,6 +481,37 @@ public class IdentityStoreEventListenerTest {
         }
     }
 
+    @Test(description = "Verify doPreGetUsersCount counts the users of identity claim filters.")
+    public void testDoPreGetUsersCountWithIdentityClaims() throws Exception {
+
+        Mockito.clearInvocations(identityDataStoreService);
+        userStoreManager = mock(UserStoreManager.class);
+        ExpressionCondition condition = new ExpressionCondition(ExpressionOperation.NE.toString(),
+                "http://wso2.org/claims/identity/accountLocked", "true");
+        Mockito.doReturn(900).when(identityDataStoreService).countUsersByClaimURIAndValue(Mockito.anyList(),
+                Mockito.anyString(), Mockito.any(UserStoreManager.class), Mockito.anyInt(), Mockito.anyInt());
+        Mockito.doReturn(false).when(identityDataStoreService).isUserStoreBasedIdentityDataStore();
+
+        try (MockedStatic<IdentityDataStoreUtil> mockedUtil = mockIdentityClaimConfig()) {
+            assertEquals(identityStoreEventListener.doPreGetUsersCount(condition, "PRIMARY", userStoreManager, 100, 1),
+                    900);
+            Mockito.verify(identityDataStoreService, Mockito.times(1)).countUsersByClaimURIAndValue(
+                    Mockito.anyList(), Mockito.eq("PRIMARY"), Mockito.eq(userStoreManager), Mockito.eq(100),
+                    Mockito.eq(1));
+        }
+    }
+
+    private MockedStatic<IdentityDataStoreUtil> mockIdentityClaimConfig() {
+
+        MockedStatic<IdentityDataStoreUtil> mockedUtil = Mockito.mockStatic(IdentityDataStoreUtil.class);
+        mockedUtil.when(() -> IdentityDataStoreUtil.isManagedInIdentityDataStoreByClaimConfig(
+                Mockito.anyString(), Mockito.any(), Mockito.anyString())).thenAnswer(invocation ->
+                invocation.<String>getArgument(0).startsWith("http://wso2.org/claims/identity/"));
+        mockedUtil.when(() -> IdentityDataStoreUtil.isStoreIdentityClaimsInUserStoreEnabled(Mockito.any()))
+                .thenReturn(false);
+        return mockedUtil;
+    }
+
     @DataProvider
     public Object[][] getGreaterThanAndLessThanFilters() {
 

@@ -40,6 +40,7 @@ import org.wso2.carbon.user.core.UserRealm;
 import org.wso2.carbon.user.core.UserStoreException;
 import org.wso2.carbon.user.core.UserStoreManager;
 import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
+import org.wso2.carbon.user.core.constants.UserCoreClaimConstants;
 import org.wso2.carbon.user.core.model.Condition;
 import org.wso2.carbon.user.core.model.ExpressionCondition;
 import org.wso2.carbon.user.core.model.ExpressionOperation;
@@ -550,6 +551,46 @@ public class JDBCIdentityDataStoreTest {
         } finally {
             IdentityMgtServiceDataHolder.getInstance().setRealmService(previousRealmService);
         }
+    }
+
+    @Test(description = "Test NE filtering counts the users without listing the users of the user store.")
+    public void testCountPaginatedUsersNamesWithNECondition() throws Exception {
+
+        List<String> allUsernames = getUsernamesBeyondMaxUserListLength();
+        RealmService previousRealmService = setUpUserStore(allUsernames);
+        try {
+            AbstractUserStoreManager domainUserStoreManager = mockCountingUserStore(allUsernames.size());
+            List<ExpressionCondition> conditions = Collections.singletonList(new ExpressionCondition(
+                    ExpressionOperation.NE.toString(), ACCOUNT_STATE_CLAIM_URI, ACCOUNT_STATE_CLAIM_VALUE));
+
+            // 3 of the users have accountState DISABLED.
+            assertEquals(jdbcIdentityDataStore.countPaginatedUsersNames(conditions, "DEFAULT",
+                    domainUserStoreManager, Integer.MAX_VALUE, 1), USERS_BEYOND_MAX_USER_LIST_LENGTH - 3);
+            // The count of the second page matches the users that page lists.
+            assertEquals(jdbcIdentityDataStore.countPaginatedUsersNames(conditions, "DEFAULT",
+                    domainUserStoreManager, MAX_USER_LIST_LENGTH, MAX_USER_LIST_LENGTH + 1),
+                    jdbcIdentityDataStore.listPaginatedUsersNames(conditions, new ArrayList<>(), "DEFAULT",
+                            userStoreManager, MAX_USER_LIST_LENGTH, MAX_USER_LIST_LENGTH + 1).size());
+            verify(realmUserStoreManager, times(1)).getUsernameList(any(Condition.class), anyString(), anyString(),
+                    anyInt(), anyInt());
+
+            // A user store that does not count its users is left to the listing.
+            when(domainUserStoreManager.countUsersWithClaims(UserCoreClaimConstants.USERNAME_CLAIM_URI, "*"))
+                    .thenThrow(new UserStoreException("Operation is not supported"));
+            assertEquals(jdbcIdentityDataStore.countPaginatedUsersNames(conditions, "DEFAULT",
+                    domainUserStoreManager, Integer.MAX_VALUE, 1), -1);
+        } finally {
+            IdentityMgtServiceDataHolder.getInstance().setRealmService(previousRealmService);
+        }
+    }
+
+    private AbstractUserStoreManager mockCountingUserStore(int usersCount) throws Exception {
+
+        AbstractUserStoreManager domainUserStoreManager = mock(AbstractUserStoreManager.class);
+        when(domainUserStoreManager.getTenantId()).thenReturn(TENANT_ID);
+        when(domainUserStoreManager.countUsersWithClaims(UserCoreClaimConstants.USERNAME_CLAIM_URI, "*"))
+                .thenReturn((long) usersCount);
+        return domainUserStoreManager;
     }
 
     private List<String> getUsernamesBeyondMaxUserListLength() {
