@@ -30,7 +30,9 @@ import org.wso2.carbon.context.CarbonContext;
 import org.wso2.carbon.identity.core.util.IdentityDatabaseUtil;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
+import org.wso2.carbon.identity.governance.internal.cache.IdentityDataStoreCache;
 import org.wso2.carbon.identity.governance.internal.IdentityMgtServiceDataHolder;
+import org.wso2.carbon.identity.governance.model.UserIdentityClaim;
 import org.wso2.carbon.identity.governance.service.IdentityDataStoreService;
 import org.wso2.carbon.identity.governance.service.IdentityDataStoreServiceImpl;
 import org.wso2.carbon.identity.governance.store.Utils.TestUtils;
@@ -50,15 +52,22 @@ import org.wso2.carbon.utils.dbcreator.DatabaseCreator;
 
 import java.lang.reflect.Method;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -577,5 +586,99 @@ public class JDBCIdentityDataStoreTest {
                 .anyMatch(username -> username.equals(USER_6_USERNAME));
         assertTrue(containsUserStoreOnlyUser,
                 "Result should include sampleUser6 who exists in user store but not in identity store.");
+    }
+
+    @Test
+    public void testStoreKeepsWholeWriteWhenAnotherRequestInsertsSameClaim() throws Exception {
+
+        String userName = "DEFAULT/concurrentUser@xmail.com";
+        String conflictingClaim = "http://wso2.org/claims/identity/accountConfirmedTime";
+        String newClaim = "http://wso2.org/claims/identity/lastPasswordUpdateTime";
+        String existingClaim = "http://wso2.org/claims/identity/failedLoginAttempts";
+        insertUserData(userName, existingClaim, "1");
+
+        Connection connection = spy(TestUtils.getConnection());
+        connection.setAutoCommit(false);
+        AtomicBoolean competingWriteDone = new AtomicBoolean();
+        doAnswer(invocation -> {
+            String query = invocation.getArgument(0);
+            if (query.startsWith("INSERT") && competingWriteDone.compareAndSet(false, true)) {
+                insertUserData(userName, conflictingClaim, CLAIM_VALUE_1);
+            }
+            return invocation.callRealMethod();
+        }).when(connection).prepareStatement(anyString());
+        mockedUserCoreUtil.when(() -> UserCoreUtil.removeDomainFromName(userName)).thenReturn(userName);
+        mockedIdentityDatabaseUtils.reset();
+        mockedIdentityDatabaseUtils.when(IdentityDatabaseUtil::getDBConnection).thenReturn(connection);
+        mockedIdentityDatabaseUtils.when(() -> IdentityDatabaseUtil.commitTransaction(connection))
+                .thenAnswer(invocation -> {
+                    connection.commit();
+                    return null;
+                });
+        mockedIdentityDatabaseUtils.when(() -> IdentityDatabaseUtil.rollbackTransaction(connection))
+                .thenAnswer(invocation -> {
+                    connection.rollback();
+                    return null;
+                });
+
+        Map<String, String> claims = new HashMap<>();
+        claims.put(conflictingClaim, CLAIM_VALUE_2);
+        claims.put(newClaim, CLAIM_VALUE_3);
+        claims.put(existingClaim, "2");
+
+        try (MockedStatic<IdentityDataStoreCache> mockedCache = Mockito.mockStatic(IdentityDataStoreCache.class)) {
+            mockedCache.when(IdentityDataStoreCache::getInstance).thenReturn(mock(IdentityDataStoreCache.class));
+            new JDBCIdentityDataStore().store(new UserIdentityClaim(userName, claims), userStoreManager);
+
+            Map<String, String> storedClaims = getStoredUserData(userName);
+            assertEquals(storedClaims.get(conflictingClaim), CLAIM_VALUE_2);
+            assertEquals(storedClaims.get(newClaim), CLAIM_VALUE_3);
+            assertEquals(storedClaims.get(existingClaim), "2");
+        } finally {
+            connection.rollback();
+            connection.close();
+            deleteUserData(userName);
+        }
+    }
+
+    private void insertUserData(String userName, String dataKey, String dataValue) throws SQLException {
+
+        try (Connection connection = TestUtils.getConnection();
+             PreparedStatement statement = connection.prepareStatement("INSERT INTO IDN_IDENTITY_USER_DATA " +
+                     "(TENANT_ID, USER_NAME, DATA_KEY, DATA_VALUE) VALUES (?,?,?,?)")) {
+            statement.setInt(1, TENANT_ID);
+            statement.setString(2, userName);
+            statement.setString(3, dataKey);
+            statement.setString(4, dataValue);
+            statement.executeUpdate();
+        }
+    }
+
+    private Map<String, String> getStoredUserData(String userName) throws SQLException {
+
+        Map<String, String> data = new HashMap<>();
+        try (Connection connection = TestUtils.getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT DATA_KEY, DATA_VALUE FROM " +
+                     "IDN_IDENTITY_USER_DATA WHERE TENANT_ID=? AND USER_NAME=?")) {
+            statement.setInt(1, TENANT_ID);
+            statement.setString(2, userName);
+            try (ResultSet results = statement.executeQuery()) {
+                while (results.next()) {
+                    data.put(results.getString(1), results.getString(2));
+                }
+            }
+        }
+        return data;
+    }
+
+    private void deleteUserData(String userName) throws SQLException {
+
+        try (Connection connection = TestUtils.getConnection();
+             PreparedStatement statement = connection.prepareStatement("DELETE FROM IDN_IDENTITY_USER_DATA " +
+                     "WHERE TENANT_ID=? AND USER_NAME=?")) {
+            statement.setInt(1, TENANT_ID);
+            statement.setString(2, userName);
+            statement.executeUpdate();
+        }
     }
 }
