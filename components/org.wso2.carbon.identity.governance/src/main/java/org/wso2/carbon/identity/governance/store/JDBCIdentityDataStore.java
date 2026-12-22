@@ -70,6 +70,8 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
     private static final String ORACLE = "oracle";
     private static final String POSTGRE_SQL = "postgresql";
     private static final String MYSQL = "mysql";
+    private static final String CONSTRAINT_VIOLATION_SQL_STATE_CLASS = "23";
+    private static final int MAX_STORE_ATTEMPTS = 3;
 
     @Override
     public void store(UserIdentityClaim userIdentityDTO, UserStoreManager userStoreManager)
@@ -99,42 +101,70 @@ public class JDBCIdentityDataStore extends InMemoryIdentityDataStore {
 
         Connection connection = IdentityDatabaseUtil.getDBConnection();
         try {
-            Map<String, String> existingDataValues = getUserDataValues(connection, userName, tenantId);
-            Map<String, String> newClaims = new HashMap<>();
-            Map<String, String> availableClaims = new HashMap<>();
-
-            // Divide claim list to already available claims (need to update those) and new claims (need to add those)
-            for (Map.Entry<String, String> entry : data.entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                if (existingDataValues.containsKey(key)) {
-                    String existingValue = existingDataValues.get(key);
-                    if (existingValue == null || !existingValue.equals(value)) {
-                        if (log.isDebugEnabled()) {
-                            log.debug("Key:" + key + ", Value:" + value + " to be updated for user:" + userName
-                                    + " in JDBCIdentityDataStore");
-                        }
-                        availableClaims.put(key, value);
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    persistUserDataValues(connection, userName, tenantId, data);
+                    IdentityDatabaseUtil.commitTransaction(connection);
+                    break;
+                } catch (SQLException e) {
+                    IdentityDatabaseUtil.rollbackTransaction(connection);
+                    if (attempt >= MAX_STORE_ATTEMPTS || !isConstraintViolation(e)) {
+                        throw e;
                     }
-                } else {
                     if (log.isDebugEnabled()) {
-                        log.debug("Key:" + key + ", Value:" + value + " to be added for user:" + userName + " in "
-                                + "JDBCIdentityDataStore");
+                        log.debug("Retrying to persist identity data of user:" + userName + " as some of the keys "
+                                + "were added concurrently.", e);
                     }
-                    newClaims.put(key, value);
                 }
             }
-
-            addUserDataValues(connection, userName, tenantId, newClaims);
-            updateUserDataValues(connection, userName, tenantId, availableClaims);
-
-            IdentityDatabaseUtil.commitTransaction(connection);
         } catch (SQLException e) {
-            IdentityDatabaseUtil.rollbackTransaction(connection);
             log.error("Error while persisting user identity data", e);
         } finally {
             IdentityDatabaseUtil.closeConnection(connection);
         }
+    }
+
+    private void persistUserDataValues(Connection connection, String userName, int tenantId, Map<String, String> data)
+            throws SQLException {
+
+        Map<String, String> existingDataValues = getUserDataValues(connection, userName, tenantId);
+        Map<String, String> newClaims = new HashMap<>();
+        Map<String, String> availableClaims = new HashMap<>();
+
+        // Divide claim list to already available claims (need to update those) and new claims (need to add those)
+        for (Map.Entry<String, String> entry : data.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (existingDataValues.containsKey(key)) {
+                String existingValue = existingDataValues.get(key);
+                if (existingValue == null || !existingValue.equals(value)) {
+                    if (log.isDebugEnabled()) {
+                        log.debug("Key:" + key + ", Value:" + value + " to be updated for user:" + userName
+                                + " in JDBCIdentityDataStore");
+                    }
+                    availableClaims.put(key, value);
+                }
+            } else {
+                if (log.isDebugEnabled()) {
+                    log.debug("Key:" + key + ", Value:" + value + " to be added for user:" + userName + " in "
+                            + "JDBCIdentityDataStore");
+                }
+                newClaims.put(key, value);
+            }
+        }
+
+        addUserDataValues(connection, userName, tenantId, newClaims);
+        updateUserDataValues(connection, userName, tenantId, availableClaims);
+    }
+
+    private boolean isConstraintViolation(SQLException e) {
+
+        for (SQLException current = e; current != null; current = current.getNextException()) {
+            if (StringUtils.startsWith(current.getSQLState(), CONSTRAINT_VIOLATION_SQL_STATE_CLASS)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Map<String, String> getUserDataValues(Connection connection, String userName, int tenantId)
